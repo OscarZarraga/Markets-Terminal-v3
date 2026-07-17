@@ -1,0 +1,568 @@
+<!doctype html>
+<!--
+  Planning Workspace - Markets Terminal v3.2
+  Four calculators: Retirement Monte Carlo, Withdrawal Simulator, 401(k) Optimizer, Debt Payoff
+  Pure client-side JS math, no external data required.
+  Created by Oscar Zarraga Perez - MIT License
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Planning - Terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#000; --panel:#0b0b0b; --line:#1d1d1d; --line2:#2a1a05;
+  --text:#fff; --muted:#e8e8e8; --dim:#b8b8b8; --faint:#555;
+  --orange:#ff8c00; --amber:#ffb000; --green:#00d68f; --red:#ff3b30; --blue:#4ea1ff; --purple:#b58cff;
+  --mono:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100vh;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;}
+body{display:flex;flex-direction:column;overflow:hidden;}
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-track{background:#000;}
+::-webkit-scrollbar-thumb{background:#222;}
+
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 24px;background:linear-gradient(180deg,#1a0e02,#0a0703);border-bottom:1px solid var(--line2);flex-shrink:0;}
+.topbar .brand{display:flex;align-items:center;gap:14px;}
+.topbar .dot{width:8px;height:8px;background:var(--orange);border-radius:1px;box-shadow:0 0 8px var(--orange);}
+.topbar .h1{color:var(--orange);font-weight:700;letter-spacing:3px;font-size:13px;}
+.topbar .sub{color:var(--muted);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;}
+
+.viewtabs{display:flex;padding:0 24px;background:#080808;border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto;}
+.viewtab{padding:12px 24px;color:var(--dim);font-size:10px;letter-spacing:2.5px;text-transform:uppercase;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-weight:500;}
+.viewtab.active{color:var(--amber);border-bottom-color:var(--orange);}
+.viewtab:hover{color:var(--text);}
+
+.body{flex:1;min-height:0;overflow:auto;background:var(--bg);}
+
+.calc-wrap{padding:24px;max-width:1200px;margin:0 auto;display:grid;gap:24px;grid-template-columns:340px 1fr;align-items:start;}
+@media (max-width:900px){.calc-wrap{grid-template-columns:1fr;}}
+
+.form-card{background:#0a0703;border:1px solid var(--line2);padding:20px;}
+.form-card .h{color:var(--orange);font-size:11px;letter-spacing:2.5px;text-transform:uppercase;font-weight:700;margin-bottom:16px;}
+.form-card .fld{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;}
+.form-card label{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;font-weight:500;}
+.form-card input,.form-card select{background:#000;border:1px solid var(--line2);color:var(--text);padding:8px 10px;outline:none;font-size:12px;font-family:inherit;font-variant-numeric:tabular-nums;}
+.form-card input:focus,.form-card select:focus{border-color:var(--orange);}
+.form-card .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.form-card .btn-primary{width:100%;padding:11px;background:var(--orange);color:#000;border:none;font-size:11px;letter-spacing:2.5px;font-weight:700;cursor:pointer;text-transform:uppercase;margin-top:6px;font-family:inherit;}
+.form-card .btn-primary:hover{background:var(--amber);}
+
+.result-card{background:#0a0703;border:1px solid var(--line2);padding:20px;min-height:400px;}
+.result-card .h{color:var(--orange);font-size:11px;letter-spacing:2.5px;text-transform:uppercase;font-weight:700;margin-bottom:16px;}
+.stat-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:var(--line);margin-bottom:20px;}
+.stat-strip .cell{background:#0a0703;padding:12px 14px;display:flex;flex-direction:column;gap:4px;}
+.stat-strip .cell .lbl{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;}
+.stat-strip .cell .val{color:var(--text);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;}
+.stat-strip .cell .val.up{color:var(--green);}.stat-strip .cell .val.dn{color:var(--red);}
+.stat-strip .cell .sub{color:var(--faint);font-size:10px;}
+
+.chart-host{height:280px;background:#000;border:1px solid var(--line);position:relative;}
+.notes{margin-top:16px;padding:12px 16px;color:var(--muted);font-size:11px;line-height:1.7;background:#050402;border-left:2px solid var(--orange);}
+.notes b{color:var(--amber);}
+
+.tbl{width:100%;border-collapse:collapse;font-size:11px;margin-top:12px;}
+.tbl th,.tbl td{padding:6px 10px;border-bottom:1px solid #131313;text-align:right;font-variant-numeric:tabular-nums;}
+.tbl th{color:var(--dim);font-weight:500;text-transform:uppercase;font-size:9px;letter-spacing:1.5px;background:#0a0a0a;border-bottom:1px solid var(--line2);}
+.tbl td.l,.tbl th.l{text-align:left;}
+.tbl .up{color:var(--green);}.tbl .dn{color:var(--red);}
+
+.foot{padding:8px 24px;color:var(--dim);font-size:9px;text-align:center;letter-spacing:1px;border-top:1px solid var(--line);background:#050505;flex-shrink:0;}
+.foot .author{color:var(--amber);font-weight:700;}
+</style>
+</head>
+<body>
+<script>
+/* Terminal_v4 pop-out watchdog. Self-closes this window the moment the main
+   Terminal window is gone. Uses a localStorage heartbeat (synchronous, shared
+   across every same-origin window, works even under strict COOP). Only runs
+   in top-level windows so iframes inside the shell are not affected. */
+(function(){
+  if(window !== window.top) return;
+  var ALIVE_KEY = 'terminal_v4_alive';
+  var startedAt = Date.now();
+  setInterval(function(){
+    try {
+      var raw = localStorage.getItem(ALIVE_KEY);
+      // Grace period on load: don't close during the first 4 s to allow the
+      // main window's heartbeat setInterval to fire at least once.
+      if(Date.now() - startedAt < 4000) return;
+      var beat = raw ? parseInt(raw, 10) : 0;
+      if(!beat || Date.now() - beat > 2500){
+        try { window.close(); } catch(_){}
+      }
+    } catch(_){}
+  }, 500);
+})();
+</script>
+
+
+
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <span class="h1">PLANNING</span>
+    <span class="sub">retirement &middot; withdrawal &middot; 401(k) &middot; debt</span>
+  </div>
+</div>
+
+<div class="viewtabs" id="viewtabs">
+  <div class="viewtab active" data-v="retire">Retirement Monte Carlo</div>
+  <div class="viewtab" data-v="withdraw">Withdrawal Simulator</div>
+  <div class="viewtab" data-v="k401">401(k) Optimizer</div>
+  <div class="viewtab" data-v="debt">Debt Payoff</div>
+</div>
+
+<div class="body" id="body"></div>
+
+<div class="foot">
+  All math is client-side. No data leaves your machine. &middot; <span class="author">Created by Oscar Zarraga Perez</span>
+</div>
+
+<script>
+const STATE = { view: 'retire' };
+const fmt = {
+  $: v => (v == null || !isFinite(v)) ? '—' : '$' + Math.round(v).toLocaleString(),
+  $2: v => (v == null || !isFinite(v)) ? '—' : '$' + v.toLocaleString(undefined, {maximumFractionDigits:2, minimumFractionDigits:2}),
+  pct: v => (v == null || !isFinite(v)) ? '—' : (v >= 0 ? '+' : '') + v.toFixed(1) + '%',
+  n: v => (v == null || !isFinite(v)) ? '—' : Math.round(v).toLocaleString(),
+};
+
+/* Gaussian random via Box-Muller. */
+function _gauss(){
+  let u = 0, v = 0;
+  while(u === 0) u = Math.random();
+  while(v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+document.getElementById('viewtabs').addEventListener('click', e => {
+  const t = e.target.closest('.viewtab'); if(!t) return;
+  document.querySelectorAll('.viewtab').forEach(x => x.classList.toggle('active', x === t));
+  STATE.view = t.dataset.v;
+  render();
+});
+
+function render(){
+  const body = document.getElementById('body');
+  if(STATE.view === 'retire')    body.innerHTML = renderRetire();
+  if(STATE.view === 'withdraw')  body.innerHTML = renderWithdraw();
+  if(STATE.view === 'k401')      body.innerHTML = renderK401();
+  if(STATE.view === 'debt')      body.innerHTML = renderDebt();
+  wire();
+}
+
+/* ==========================================================================
+   RETIREMENT MONTE CARLO
+   ========================================================================== */
+function renderRetire(){
+  return `<div class="calc-wrap">
+    <div class="form-card">
+      <div class="h">&#9646; Inputs</div>
+      <div class="fld"><label>Current age</label><input id="rt_age" type="number" value="30" min="18" max="80"/></div>
+      <div class="fld"><label>Retirement age</label><input id="rt_target" type="number" value="65" min="30" max="90"/></div>
+      <div class="fld"><label>Current savings ($)</label><input id="rt_start" type="number" value="50000" min="0"/></div>
+      <div class="fld"><label>Monthly contribution ($)</label><input id="rt_contrib" type="number" value="1500" min="0"/></div>
+      <div class="row2">
+        <div class="fld"><label>Expected return (%)</label><input id="rt_ret" type="number" value="7.0" step="0.1"/></div>
+        <div class="fld"><label>Volatility (%)</label><input id="rt_vol" type="number" value="15.0" step="0.1"/></div>
+      </div>
+      <div class="fld"><label>Simulations</label><select id="rt_sims"><option>1000</option><option selected>5000</option><option>10000</option></select></div>
+      <button class="btn-primary" id="rt_run">&#9642; Run simulation</button>
+    </div>
+    <div class="result-card">
+      <div class="h">&#9646; Outcome distribution at retirement</div>
+      <div id="rt_results"><div style="color:var(--dim);font-size:11px;padding:8px">Click <b style="color:var(--amber)">Run simulation</b> to compute.</div></div>
+    </div>
+  </div>`;
+}
+function runRetire(){
+  const age    = parseInt(document.getElementById('rt_age').value);
+  const target = parseInt(document.getElementById('rt_target').value);
+  const start  = parseFloat(document.getElementById('rt_start').value);
+  const contrib= parseFloat(document.getElementById('rt_contrib').value) * 12;
+  const retP   = parseFloat(document.getElementById('rt_ret').value) / 100;
+  const volP   = parseFloat(document.getElementById('rt_vol').value) / 100;
+  const sims   = parseInt(document.getElementById('rt_sims').value);
+  const yrs = Math.max(1, target - age);
+
+  const finals = new Array(sims);
+  for(let s = 0; s < sims; s++){
+    let bal = start;
+    for(let y = 0; y < yrs; y++){
+      const r = retP + volP * _gauss();
+      bal = bal * (1 + r) + contrib;
+    }
+    finals[s] = Math.max(0, bal);
+  }
+  finals.sort((a, b) => a - b);
+  const pct = q => finals[Math.floor(sims * q)];
+  const p10 = pct(0.10), p25 = pct(0.25), p50 = pct(0.50), p75 = pct(0.75), p90 = pct(0.90);
+  const totalContrib = start + contrib * yrs;
+  const successOver2M = finals.filter(v => v >= 2000000).length / sims * 100;
+  const successOver1M = finals.filter(v => v >= 1000000).length / sims * 100;
+
+  const host = document.getElementById('rt_results');
+  host.innerHTML = `
+    <div class="stat-strip">
+      <div class="cell"><span class="lbl">Median (P50)</span><span class="val">${fmt.$(p50)}</span><span class="sub">expected outcome</span></div>
+      <div class="cell"><span class="lbl">P10 (bad case)</span><span class="val dn">${fmt.$(p10)}</span><span class="sub">10% chance below</span></div>
+      <div class="cell"><span class="lbl">P90 (good case)</span><span class="val up">${fmt.$(p90)}</span><span class="sub">10% chance above</span></div>
+      <div class="cell"><span class="lbl">Odds &gt; $1M</span><span class="val">${successOver1M.toFixed(0)}%</span></div>
+      <div class="cell"><span class="lbl">Odds &gt; $2M</span><span class="val">${successOver2M.toFixed(0)}%</span></div>
+      <div class="cell"><span class="lbl">Total contributed</span><span class="val">${fmt.$(totalContrib)}</span></div>
+    </div>
+    <div class="chart-host" id="rt_chart"></div>
+    <div class="notes">Ran <b>${sims.toLocaleString()}</b> simulations over <b>${yrs}</b> years. Median growth of your <b>${fmt.$(totalContrib)}</b> contributed to <b>${fmt.$(p50)}</b>. The band from <b>${fmt.$(p25)}</b> to <b>${fmt.$(p75)}</b> covers the middle 50% of outcomes.</div>`;
+  drawHistogram('rt_chart', finals);
+}
+
+/* ==========================================================================
+   WITHDRAWAL SIMULATOR (4% rule + historical sequence)
+   ========================================================================== */
+function renderWithdraw(){
+  return `<div class="calc-wrap">
+    <div class="form-card">
+      <div class="h">&#9646; Inputs</div>
+      <div class="fld"><label>Nest egg at start ($)</label><input id="wd_egg" type="number" value="1000000" min="0"/></div>
+      <div class="fld"><label>Annual withdrawal ($)</label><input id="wd_wd" type="number" value="40000" min="0"/></div>
+      <div class="fld"><label>Withdrawal rate (auto)</label><input id="wd_rate" type="text" value="4.0%" readonly style="color:var(--faint)"/></div>
+      <div class="row2">
+        <div class="fld"><label>Years</label><input id="wd_yrs" type="number" value="30" min="1" max="60"/></div>
+        <div class="fld"><label>Inflation (%)</label><input id="wd_inf" type="number" value="3.0" step="0.1"/></div>
+      </div>
+      <div class="row2">
+        <div class="fld"><label>Return mean (%)</label><input id="wd_ret" type="number" value="7.0" step="0.1"/></div>
+        <div class="fld"><label>Return vol (%)</label><input id="wd_vol" type="number" value="15.0" step="0.1"/></div>
+      </div>
+      <div class="fld"><label>Simulations</label><select id="wd_sims"><option>1000</option><option selected>5000</option><option>10000</option></select></div>
+      <button class="btn-primary" id="wd_run">&#9642; Run simulation</button>
+    </div>
+    <div class="result-card">
+      <div class="h">&#9646; Sequence-of-returns risk</div>
+      <div id="wd_results"><div style="color:var(--dim);font-size:11px;padding:8px">Click <b style="color:var(--amber)">Run simulation</b> to compute.</div></div>
+    </div>
+  </div>`;
+}
+function _wireWdRate(){
+  const upd = () => {
+    const e = parseFloat(document.getElementById('wd_egg').value);
+    const w = parseFloat(document.getElementById('wd_wd').value);
+    const r = e ? (w / e) * 100 : 0;
+    document.getElementById('wd_rate').value = r.toFixed(2) + '%';
+  };
+  ['wd_egg','wd_wd'].forEach(id => document.getElementById(id).addEventListener('input', upd));
+  upd();
+}
+function runWithdraw(){
+  const egg  = parseFloat(document.getElementById('wd_egg').value);
+  const wd0  = parseFloat(document.getElementById('wd_wd').value);
+  const yrs  = parseInt(document.getElementById('wd_yrs').value);
+  const inf  = parseFloat(document.getElementById('wd_inf').value) / 100;
+  const rm   = parseFloat(document.getElementById('wd_ret').value) / 100;
+  const rv   = parseFloat(document.getElementById('wd_vol').value) / 100;
+  const sims = parseInt(document.getElementById('wd_sims').value);
+
+  let successes = 0;
+  let sumFinal = 0;
+  const finals = new Array(sims);
+  let anySample = null;
+  for(let s = 0; s < sims; s++){
+    let bal = egg;
+    let wd = wd0;
+    let survived = true;
+    const path = [];
+    for(let y = 0; y < yrs; y++){
+      const r = rm + rv * _gauss();
+      bal = (bal - wd) * (1 + r);
+      wd = wd * (1 + inf);
+      if(bal <= 0){ bal = 0; survived = false; }
+      path.push(bal);
+    }
+    if(survived) successes++;
+    finals[s] = bal;
+    sumFinal += bal;
+    if(!anySample) anySample = path;
+  }
+  finals.sort((a, b) => a - b);
+  const successRate = (successes / sims) * 100;
+  const pct = q => finals[Math.floor(sims * q)];
+
+  document.getElementById('wd_results').innerHTML = `
+    <div class="stat-strip">
+      <div class="cell"><span class="lbl">Success rate</span><span class="val ${successRate >= 90 ? 'up' : successRate >= 75 ? '' : 'dn'}">${successRate.toFixed(0)}%</span><span class="sub">didn't run out</span></div>
+      <div class="cell"><span class="lbl">Median leftover</span><span class="val">${fmt.$(pct(0.5))}</span></div>
+      <div class="cell"><span class="lbl">P10 (bad)</span><span class="val dn">${fmt.$(pct(0.1))}</span></div>
+      <div class="cell"><span class="lbl">P90 (good)</span><span class="val up">${fmt.$(pct(0.9))}</span></div>
+    </div>
+    <div class="chart-host" id="wd_chart"></div>
+    <div class="notes">Withdrawal rate of <b>${((wd0/egg)*100).toFixed(2)}%</b> lasts <b>${yrs}</b> years in <b>${successRate.toFixed(0)}%</b> of simulated markets. The 4% rule targets 95%+ safety over 30 years given historical US returns.</div>`;
+  drawHistogram('wd_chart', finals);
+}
+
+/* ==========================================================================
+   401(K) OPTIMIZER
+   ========================================================================== */
+function renderK401(){
+  return `<div class="calc-wrap">
+    <div class="form-card">
+      <div class="h">&#9646; Inputs</div>
+      <div class="fld"><label>Gross salary ($)</label><input id="k_salary" type="number" value="120000" min="0"/></div>
+      <div class="fld"><label>401(k) contribution (%)</label><input id="k_pct" type="number" value="6" step="0.5"/></div>
+      <div class="row2">
+        <div class="fld"><label>Employer match (%)</label><input id="k_match" type="number" value="50" step="1"/></div>
+        <div class="fld"><label>Up to (% of salary)</label><input id="k_matchcap" type="number" value="6" step="0.5"/></div>
+      </div>
+      <div class="row2">
+        <div class="fld"><label>IRA contribution ($)</label><input id="k_ira" type="number" value="0" min="0"/></div>
+        <div class="fld"><label>HSA contribution ($)</label><input id="k_hsa" type="number" value="0" min="0"/></div>
+      </div>
+      <div class="fld"><label>Marginal tax bracket (%)</label><input id="k_tax" type="number" value="24" step="1"/></div>
+      <button class="btn-primary" id="k_run">&#9642; Optimize</button>
+    </div>
+    <div class="result-card">
+      <div class="h">&#9646; Optimization result</div>
+      <div id="k_results"><div style="color:var(--dim);font-size:11px;padding:8px">Click <b style="color:var(--amber)">Optimize</b> to see the priority order.</div></div>
+    </div>
+  </div>`;
+}
+function runK401(){
+  const salary = parseFloat(document.getElementById('k_salary').value);
+  const pct    = parseFloat(document.getElementById('k_pct').value) / 100;
+  const match  = parseFloat(document.getElementById('k_match').value) / 100;
+  const cap    = parseFloat(document.getElementById('k_matchcap').value) / 100;
+  const ira    = parseFloat(document.getElementById('k_ira').value);
+  const hsa    = parseFloat(document.getElementById('k_hsa').value);
+  const tax    = parseFloat(document.getElementById('k_tax').value) / 100;
+
+  const k401 = salary * pct;
+  const employerMatch = salary * Math.min(pct, cap) * match;
+  const missedMatch = pct < cap ? (salary * (cap - pct) * match) : 0;
+  const taxSave401k = k401 * tax;
+  const taxSaveHSA = hsa * tax * 1.0765;  // HSA also saves FICA (7.65%)
+  const totalContrib = k401 + employerMatch + ira + hsa;
+  const totalTaxSave = taxSave401k + taxSaveHSA + (ira * tax * 0);  // Roth IRA doesn't save now
+
+  const k401Limit = 23000;  // 2024/2025 limit for under-50
+  const hsaLimit = 4150;    // 2024 self-only limit
+  const iraLimit = 7000;    // 2024 under-50 limit
+
+  const recs = [];
+  if(pct * 100 < cap * 100) recs.push({rank:1, action:'Increase 401(k) to at least ' + (cap*100).toFixed(0) + '% for full employer match', gain:'FREE money: $' + Math.round(missedMatch).toLocaleString() + '/yr'});
+  if(hsa < hsaLimit) recs.push({rank:2, action:'Max HSA ($' + hsaLimit + ' self / $8,300 family)', gain:'Triple tax advantage: pre-tax in, tax-free growth, tax-free out for medical'});
+  if(ira < iraLimit) recs.push({rank:3, action:'Backdoor Roth IRA ($' + iraLimit + '/yr under 50)', gain:'Tax-free growth forever, no RMDs'});
+  if(k401 < k401Limit) recs.push({rank:4, action:'Increase 401(k) toward $' + k401Limit.toLocaleString() + ' limit', gain:'$' + Math.round(tax * (k401Limit - k401)).toLocaleString() + '/yr tax savings'});
+  recs.push({rank:5, action:'Mega backdoor Roth (if plan allows after-tax + in-service conversion)', gain:'Up to $46,000/yr of additional Roth space'});
+  recs.push({rank:6, action:'Taxable brokerage (index funds)', gain:'Flexibility + qualified dividend/LTCG rates'});
+
+  document.getElementById('k_results').innerHTML = `
+    <div class="stat-strip">
+      <div class="cell"><span class="lbl">Your 401(k)</span><span class="val">${fmt.$(k401)}</span><span class="sub">${(pct*100).toFixed(1)}% of salary</span></div>
+      <div class="cell"><span class="lbl">Employer match</span><span class="val up">${fmt.$(employerMatch)}</span><span class="sub">${missedMatch > 0 ? 'missing $' + Math.round(missedMatch).toLocaleString() : 'fully captured'}</span></div>
+      <div class="cell"><span class="lbl">Tax savings</span><span class="val up">${fmt.$(totalTaxSave)}</span><span class="sub">at ${(tax*100).toFixed(0)}% bracket</span></div>
+      <div class="cell"><span class="lbl">Total contributions</span><span class="val">${fmt.$(totalContrib)}</span><span class="sub">you + employer</span></div>
+    </div>
+    <table class="tbl">
+      <thead><tr><th class="l">#</th><th class="l">Action</th><th class="l">Why</th></tr></thead>
+      <tbody>${recs.map(r => `<tr><td>${r.rank}</td><td class="l" style="color:var(--amber);font-weight:600">${r.action}</td><td class="l" style="color:var(--muted)">${r.gain}</td></tr>`).join('')}</tbody>
+    </table>
+    <div class="notes">Standard priority: <b>1)</b> match maxout &rarr; <b>2)</b> HSA &rarr; <b>3)</b> Roth IRA &rarr; <b>4)</b> 401(k) to limit &rarr; <b>5)</b> mega backdoor &rarr; <b>6)</b> taxable. This assumes no high-interest debt (pay that off before step 4).</div>`;
+}
+
+/* ==========================================================================
+   DEBT PAYOFF PLANNER (Avalanche vs Snowball)
+   ========================================================================== */
+const DEBT_STATE = { rows: JSON.parse(localStorage.getItem('debt_rows') || 'null') || [
+  {name:'Credit card', balance: 5000, rate: 22.0, min: 150},
+  {name:'Car loan',    balance: 15000, rate: 6.5, min: 400},
+  {name:'Student loan',balance: 22000, rate: 5.0, min: 250},
+]};
+
+function renderDebt(){
+  return `<div class="calc-wrap">
+    <div class="form-card">
+      <div class="h">&#9646; Debts</div>
+      <div id="dbt_rows"></div>
+      <button id="dbt_add" style="padding:5px 10px;background:transparent;border:1px solid var(--line2);color:var(--dim);font-size:10px;letter-spacing:1px;cursor:pointer;font-family:inherit;text-transform:uppercase;margin-bottom:14px;">+ Add debt</button>
+      <div class="fld"><label>Extra monthly ($)</label><input id="dbt_extra" type="number" value="500" min="0"/></div>
+      <div class="row2">
+        <button class="btn-primary" id="dbt_ava" style="background:var(--blue);color:#000">Avalanche</button>
+        <button class="btn-primary" id="dbt_snw" style="background:var(--green);color:#000">Snowball</button>
+      </div>
+    </div>
+    <div class="result-card">
+      <div class="h">&#9646; Payoff schedule</div>
+      <div id="dbt_results"><div style="color:var(--dim);font-size:11px;padding:8px">Enter debts, then click <b style="color:var(--amber)">Avalanche</b> (rate) or <b>Snowball</b> (size) to see payoff plan.</div></div>
+    </div>
+  </div>`;
+}
+function _debtRenderRows(){
+  const host = document.getElementById('dbt_rows');
+  host.innerHTML = DEBT_STATE.rows.map((d, i) => `
+    <div style="display:grid;grid-template-columns:1fr 80px 60px 70px 22px;gap:6px;margin-bottom:8px;align-items:center">
+      <input data-i="${i}" data-k="name" value="${d.name}" style="background:#000;border:1px solid var(--line2);color:var(--text);padding:6px 8px;font-size:11px;font-family:inherit"/>
+      <input data-i="${i}" data-k="balance" type="number" value="${d.balance}" style="background:#000;border:1px solid var(--line2);color:var(--text);padding:6px 8px;font-size:11px;font-family:inherit;text-align:right"/>
+      <input data-i="${i}" data-k="rate" type="number" step="0.1" value="${d.rate}" style="background:#000;border:1px solid var(--line2);color:var(--text);padding:6px 8px;font-size:11px;font-family:inherit;text-align:right"/>
+      <input data-i="${i}" data-k="min" type="number" value="${d.min}" style="background:#000;border:1px solid var(--line2);color:var(--text);padding:6px 8px;font-size:11px;font-family:inherit;text-align:right"/>
+      <span data-rm="${i}" style="color:#555;cursor:pointer;text-align:center;font-weight:700">&times;</span>
+    </div>`).join('') + '<div style="display:grid;grid-template-columns:1fr 80px 60px 70px 22px;gap:6px;margin-bottom:10px;color:var(--dim);font-size:9px;letter-spacing:1px;text-transform:uppercase"><div>Name</div><div style="text-align:right">Balance</div><div style="text-align:right">Rate %</div><div style="text-align:right">Min $</div><div></div></div>';
+  host.querySelectorAll('input').forEach(inp => {
+    inp.addEventListener('input', e => {
+      const i = +inp.dataset.i;
+      const k = inp.dataset.k;
+      const v = k === 'name' ? inp.value : parseFloat(inp.value);
+      DEBT_STATE.rows[i][k] = v;
+      try{ localStorage.setItem('debt_rows', JSON.stringify(DEBT_STATE.rows)); }catch(_){}
+    });
+  });
+  host.querySelectorAll('[data-rm]').forEach(el => el.addEventListener('click', () => {
+    DEBT_STATE.rows.splice(+el.dataset.rm, 1); _debtRenderRows();
+  }));
+}
+function runDebt(strategy){
+  const extra = parseFloat(document.getElementById('dbt_extra').value) || 0;
+  let debts = DEBT_STATE.rows.map(d => ({...d}));
+  if(!debts.length){ document.getElementById('dbt_results').innerHTML = '<div class="err">Add at least one debt.</div>'; return; }
+  const totalStart = debts.reduce((s, d) => s + d.balance, 0);
+  const totalMin   = debts.reduce((s, d) => s + d.min, 0);
+  const monthlyBudget = totalMin + extra;
+
+  let month = 0;
+  let totalInterest = 0;
+  const monthlyBalances = [totalStart];
+  const maxMonths = 600;  // 50 years cap
+  while(debts.some(d => d.balance > 0) && month < maxMonths){
+    month++;
+    // Accrue interest
+    for(const d of debts){
+      if(d.balance > 0){
+        const iCharge = d.balance * (d.rate / 100 / 12);
+        d.balance += iCharge;
+        totalInterest += iCharge;
+      }
+    }
+    // Pay minimums
+    let leftover = monthlyBudget;
+    for(const d of debts){
+      if(d.balance > 0){
+        const pay = Math.min(d.min, d.balance);
+        d.balance -= pay;
+        leftover -= pay;
+      }
+    }
+    // Pay extra to target
+    const active = debts.filter(d => d.balance > 0);
+    if(active.length && leftover > 0){
+      const target = strategy === 'ava'
+        ? active.reduce((a, b) => a.rate > b.rate ? a : b)
+        : active.reduce((a, b) => a.balance < b.balance ? a : b);
+      const pay = Math.min(leftover, target.balance);
+      target.balance -= pay;
+    }
+    monthlyBalances.push(debts.reduce((s, d) => s + Math.max(0, d.balance), 0));
+  }
+  const years = (month / 12).toFixed(1);
+  document.getElementById('dbt_results').innerHTML = `
+    <div class="stat-strip">
+      <div class="cell"><span class="lbl">Payoff time</span><span class="val">${years}y</span><span class="sub">${month} months</span></div>
+      <div class="cell"><span class="lbl">Total interest</span><span class="val dn">${fmt.$(totalInterest)}</span></div>
+      <div class="cell"><span class="lbl">Total paid</span><span class="val">${fmt.$(totalStart + totalInterest)}</span><span class="sub">balance + interest</span></div>
+      <div class="cell"><span class="lbl">Strategy</span><span class="val">${strategy === 'ava' ? 'Avalanche' : 'Snowball'}</span><span class="sub">${strategy === 'ava' ? 'highest rate first' : 'smallest first'}</span></div>
+    </div>
+    <div class="chart-host" id="dbt_chart"></div>
+    <div class="notes">
+      <b>Avalanche</b> pays off highest-rate debt first (mathematically optimal). <b>Snowball</b> pays smallest balance first (psychological wins from quick clears). Avalanche saves the most interest; snowball keeps motivation high. Extra $${extra.toLocaleString()}/mo accelerates payoff.
+    </div>`;
+  drawLineChart('dbt_chart', monthlyBalances, month);
+}
+
+/* ==========================================================================
+   CHART HELPERS (histogram + line)
+   ========================================================================== */
+function drawHistogram(hostId, values){
+  const host = document.getElementById(hostId);
+  const W = host.clientWidth || 500, H = host.clientHeight || 260;
+  const PL = 44, PR = 12, PT = 16, PB = 24;
+  const minV = values[0], maxV = values[values.length - 1];
+  const nBins = 40;
+  const bins = new Array(nBins).fill(0);
+  const w = (maxV - minV) / nBins || 1;
+  for(const v of values){
+    const b = Math.min(nBins - 1, Math.max(0, Math.floor((v - minV) / w)));
+    bins[b]++;
+  }
+  const maxCount = Math.max(...bins);
+  const xFn = i => PL + (W - PL - PR) * (i / nBins);
+  const yFn = c => PT + (H - PT - PB) * (1 - c / maxCount);
+  const bars = bins.map((c, i) => {
+    const x = xFn(i), bw = Math.max(1, (W - PL - PR) / nBins - 1);
+    const y = yFn(c);
+    return `<rect x="${x}" y="${y}" width="${bw}" height="${H - PB - y}" fill="var(--orange)" opacity="0.7"/>`;
+  }).join('');
+  // Y axis: count ticks
+  const yTicks = [];
+  for(let k = 0; k <= 3; k++){
+    const cnt = maxCount * k / 3;
+    yTicks.push(`<line x1="${PL}" y1="${yFn(cnt)}" x2="${W - PR}" y2="${yFn(cnt)}" stroke="#1a1a1a"/>
+                 <text x="${PL - 4}" y="${yFn(cnt) + 3}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="end">${Math.round(cnt).toLocaleString()}</text>`);
+  }
+  // X axis: dollar labels
+  const xTicks = [];
+  for(let k = 0; k <= 5; k++){
+    const v = minV + (maxV - minV) * (k / 5);
+    xTicks.push(`<text x="${xFn(nBins * k / 5)}" y="${H - 8}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="middle">${fmt.$(v)}</text>`);
+  }
+  host.innerHTML = `<svg width="${W}" height="${H}">${yTicks.join('')}${bars}${xTicks.join('')}</svg>`;
+}
+
+function drawLineChart(hostId, series, months){
+  const host = document.getElementById(hostId);
+  const W = host.clientWidth || 500, H = host.clientHeight || 260;
+  const PL = 44, PR = 12, PT = 16, PB = 24;
+  const minV = 0, maxV = Math.max(...series);
+  const xFn = i => PL + (W - PL - PR) * (i / (series.length - 1));
+  const yFn = v => PT + (H - PT - PB) * (1 - (v - minV) / (maxV - minV || 1));
+  const d = series.map((v, i) => (i === 0 ? 'M ' : 'L ') + xFn(i).toFixed(1) + ' ' + yFn(v).toFixed(1)).join(' ');
+  const area = d + ` L ${xFn(series.length - 1).toFixed(1)} ${yFn(0).toFixed(1)} L ${xFn(0).toFixed(1)} ${yFn(0).toFixed(1)} Z`;
+  const yTicks = [];
+  for(let k = 0; k <= 3; k++){
+    const v = maxV * k / 3;
+    yTicks.push(`<line x1="${PL}" y1="${yFn(v)}" x2="${W - PR}" y2="${yFn(v)}" stroke="#1a1a1a"/>
+                 <text x="${PL - 4}" y="${yFn(v) + 3}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="end">${fmt.$(v)}</text>`);
+  }
+  const xTicks = [];
+  for(let k = 0; k <= 4; k++){
+    const i = Math.round((series.length - 1) * (k / 4));
+    xTicks.push(`<text x="${xFn(i)}" y="${H - 8}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="middle">Y${(i/12).toFixed(1)}</text>`);
+  }
+  host.innerHTML = `<svg width="${W}" height="${H}">${yTicks.join('')}<path d="${area}" fill="var(--orange)" opacity="0.12"/><path d="${d}" fill="none" stroke="var(--orange)" stroke-width="1.5"/>${xTicks.join('')}</svg>`;
+}
+
+/* ==========================================================================
+   WIRE (event listeners per view)
+   ========================================================================== */
+function wire(){
+  const btn = id => document.getElementById(id);
+  if(STATE.view === 'retire' && btn('rt_run')) btn('rt_run').addEventListener('click', runRetire);
+  if(STATE.view === 'withdraw'){
+    if(btn('wd_run'))  btn('wd_run').addEventListener('click', runWithdraw);
+    _wireWdRate();
+  }
+  if(STATE.view === 'k401' && btn('k_run')) btn('k_run').addEventListener('click', runK401);
+  if(STATE.view === 'debt'){
+    _debtRenderRows();
+    if(btn('dbt_ava')) btn('dbt_ava').addEventListener('click', () => runDebt('ava'));
+    if(btn('dbt_snw')) btn('dbt_snw').addEventListener('click', () => runDebt('snw'));
+    if(btn('dbt_add')) btn('dbt_add').addEventListener('click', () => {
+      DEBT_STATE.rows.push({name:'New debt', balance:1000, rate:10, min:50}); _debtRenderRows();
+    });
+  }
+}
+
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,489 @@
+<!doctype html>
+<!--
+  AI Research Assistant - Markets Terminal v3
+  Chat + Earnings/10-K Summarizer + Natural-language Screener
+  Powered by Google Gemini 1.5 Flash (free tier). API key lives in keys.json
+  on the backend; browser never sees it.
+  Created by Oscar Zarraga Perez - MIT License
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AI - Terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#000; --panel:#0b0b0b; --line:#1d1d1d; --line2:#2a1a05;
+  --text:#fff; --muted:#e8e8e8; --dim:#b8b8b8; --faint:#555;
+  --orange:#ff8c00; --amber:#ffb000; --green:#00d68f; --red:#ff3b30;
+  --blue:#4ea1ff; --purple:#b58cff;
+  --mono:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100vh;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;}
+body{display:flex;flex-direction:column;overflow:hidden;}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit;}
+button{cursor:pointer;}
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-track{background:#000;}
+::-webkit-scrollbar-thumb{background:#222;}
+
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 24px;background:linear-gradient(180deg,#1a0e02,#0a0703);border-bottom:1px solid var(--line2);flex-shrink:0;}
+.topbar .brand{display:flex;align-items:center;gap:14px;}
+.topbar .dot{width:8px;height:8px;background:var(--orange);border-radius:1px;box-shadow:0 0 8px var(--orange);}
+.topbar .h1{color:var(--orange);font-weight:700;letter-spacing:3px;font-size:13px;}
+.topbar .sub{color:var(--muted);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;}
+.topbar .badge{padding:2px 10px;background:rgba(0,214,143,0.15);color:var(--green);font-size:9px;letter-spacing:1.5px;font-weight:700;border-radius:2px;}
+.topbar .badge.warn{background:rgba(255,59,48,0.15);color:var(--red);}
+
+.viewtabs{display:flex;padding:0 24px;background:#080808;border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto;}
+.viewtab{padding:12px 24px;color:var(--dim);font-size:10px;letter-spacing:2.5px;text-transform:uppercase;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;font-weight:500;}
+.viewtab.active{color:var(--amber);border-bottom-color:var(--orange);}
+.viewtab:hover{color:var(--text);}
+
+.body{flex:1;min-height:0;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;}
+
+/* ---------- CHAT ---------- */
+.chat-wrap{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 24px;max-width:1000px;width:100%;margin:0 auto;}
+.chat-header{padding:14px 0;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;flex-shrink:0;}
+.chat-header .lbl{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;}
+.chat-header input{background:#000;border:1px solid var(--line2);color:var(--amber);padding:5px 10px;font-family:inherit;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;width:100px;outline:none;}
+.chat-header input:focus{border-color:var(--orange);}
+.chat-header .clr{margin-left:auto;padding:4px 12px;background:transparent;border:1px solid var(--line2);color:var(--dim);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;}
+.chat-header .clr:hover{color:var(--red);border-color:rgba(255,59,48,0.4);}
+
+.chat-messages{flex:1;overflow-y:auto;padding:16px 0;display:flex;flex-direction:column;gap:14px;}
+.msg{display:flex;flex-direction:column;gap:6px;max-width:85%;}
+.msg.user{align-self:flex-end;align-items:flex-end;}
+.msg.assistant{align-self:flex-start;}
+.msg .who{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);font-weight:600;}
+.msg.user .who{color:var(--blue);}
+.msg.assistant .who{color:var(--amber);}
+.msg .txt{background:#0a0703;border:1px solid var(--line2);padding:10px 14px;font-size:12px;line-height:1.65;color:var(--text);white-space:pre-wrap;word-wrap:break-word;}
+.msg.user .txt{background:rgba(78,161,255,0.06);border-color:rgba(78,161,255,0.25);}
+.msg.assistant .txt{background:#0a0703;border-color:var(--line2);}
+.msg .txt b, .msg .txt strong{color:var(--amber);font-weight:700;}
+.msg .txt code{background:#1a0e02;color:var(--amber);padding:1px 5px;border-radius:2px;font-size:11px;}
+
+.chat-empty{color:var(--dim);text-align:center;padding:40px 20px;font-size:11px;letter-spacing:1px;line-height:2;}
+.chat-empty .big{color:var(--amber);font-size:14px;letter-spacing:3px;margin-bottom:12px;font-weight:700;}
+.chat-empty .example{display:inline-block;margin:4px 6px;padding:6px 12px;background:#0a0703;border:1px solid var(--line2);color:var(--muted);font-size:11px;letter-spacing:0.5px;text-transform:none;cursor:pointer;}
+.chat-empty .example:hover{border-color:var(--orange);color:var(--amber);}
+
+.chat-input-row{padding:12px 0 20px;display:flex;gap:10px;align-items:flex-end;flex-shrink:0;border-top:1px solid var(--line);}
+.chat-input-row textarea{flex:1;background:#0a0703;border:1px solid var(--line2);color:var(--text);padding:10px 12px;font-family:inherit;font-size:12px;resize:none;height:60px;outline:none;line-height:1.5;}
+.chat-input-row textarea:focus{border-color:var(--orange);}
+.chat-input-row .send{padding:0 24px;background:var(--orange);color:#000;border:none;font-size:11px;letter-spacing:2.5px;font-weight:700;text-transform:uppercase;height:60px;}
+.chat-input-row .send:hover{background:var(--amber);}
+.chat-input-row .send:disabled{background:var(--line);color:var(--dim);cursor:not-allowed;}
+
+/* ---------- SUMMARIZER + SCREENER ---------- */
+.tool-wrap{padding:24px;max-width:1000px;margin:0 auto;overflow-y:auto;flex:1;min-height:0;}
+.tool-card{background:#0a0703;border:1px solid var(--line2);padding:20px;}
+.tool-card .h{color:var(--orange);font-size:11px;letter-spacing:2.5px;text-transform:uppercase;font-weight:700;margin-bottom:16px;}
+.tool-card label{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;font-weight:500;display:block;margin-bottom:6px;}
+.tool-card input,.tool-card textarea,.tool-card select{width:100%;background:#000;border:1px solid var(--line2);color:var(--text);padding:9px 11px;outline:none;font-size:12px;font-family:inherit;margin-bottom:14px;}
+.tool-card input:focus,.tool-card textarea:focus,.tool-card select:focus{border-color:var(--orange);}
+.tool-card textarea{resize:vertical;min-height:60px;line-height:1.5;}
+.tool-card .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.tool-card .btn-primary{padding:11px 24px;background:var(--orange);color:#000;border:none;font-size:11px;letter-spacing:2.5px;font-weight:700;text-transform:uppercase;font-family:inherit;}
+.tool-card .btn-primary:hover{background:var(--amber);}
+.tool-card .btn-primary:disabled{background:var(--line);color:var(--dim);cursor:not-allowed;}
+.tool-card .example{margin-top:12px;color:var(--dim);font-size:10px;line-height:1.7;}
+.tool-card .example code{background:#1a0e02;color:var(--amber);padding:2px 6px;border-radius:2px;cursor:pointer;}
+.tool-card .example code:hover{background:#2a1a05;}
+
+.tool-result{margin-top:20px;background:#050402;border-left:2px solid var(--orange);padding:18px 22px;font-size:12px;line-height:1.75;color:var(--muted);}
+.tool-result b,.tool-result strong{color:var(--amber);font-weight:700;}
+.tool-result code{background:#1a0e02;color:var(--amber);padding:1px 5px;border-radius:2px;}
+
+.screener-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1px;background:var(--line);margin-top:16px;}
+.screener-cell{background:#0a0703;padding:14px 16px;display:flex;flex-direction:column;gap:8px;}
+.screener-cell .sym{color:var(--amber);font-size:14px;font-weight:700;letter-spacing:1.5px;cursor:pointer;}
+.screener-cell .sym:hover{color:var(--orange);text-decoration:underline;}
+.screener-cell .reason{color:var(--muted);font-size:11px;line-height:1.6;}
+.screener-cell .quote{color:var(--faint);font-size:10px;font-variant-numeric:tabular-nums;}
+.screener-cell .quote.up{color:var(--green);}.screener-cell .quote.dn{color:var(--red);}
+
+.err{color:var(--red);font-size:11px;padding:16px;background:#050402;border-left:2px solid var(--red);margin-top:16px;line-height:1.7;}
+.err b{color:var(--red);}
+.err code{background:#180202;color:var(--red);padding:1px 5px;border-radius:2px;}
+.loading{color:var(--dim);font-size:11px;padding:16px;letter-spacing:1px;}
+.loading .dot{display:inline-block;animation:pulse 1s infinite;}
+@keyframes pulse{0%,100%{opacity:0.3;}50%{opacity:1;}}
+
+.setup-banner{background:rgba(255,59,48,0.08);border:1px solid rgba(255,59,48,0.4);padding:20px 24px;margin:20px auto;max-width:800px;color:var(--muted);font-size:12px;line-height:1.8;}
+.setup-banner .h{color:var(--red);font-size:13px;letter-spacing:2px;text-transform:uppercase;font-weight:700;margin-bottom:12px;}
+.setup-banner b{color:var(--amber);}
+.setup-banner code{background:#0a0703;color:var(--amber);padding:2px 8px;border-radius:2px;font-size:11px;}
+.setup-banner a{color:var(--blue);text-decoration:underline;}
+
+.foot{padding:8px 24px;color:var(--dim);font-size:9px;text-align:center;letter-spacing:1px;border-top:1px solid var(--line);background:#050505;flex-shrink:0;}
+.foot .author{color:var(--amber);font-weight:700;}
+</style>
+</head>
+<body>
+<script>
+/* Terminal_v4 pop-out watchdog. Self-closes this window the moment the main
+   Terminal window is gone. Uses a localStorage heartbeat (synchronous, shared
+   across every same-origin window, works even under strict COOP). Only runs
+   in top-level windows so iframes inside the shell are not affected. */
+(function(){
+  if(window !== window.top) return;
+  var ALIVE_KEY = 'terminal_v4_alive';
+  var startedAt = Date.now();
+  setInterval(function(){
+    try {
+      var raw = localStorage.getItem(ALIVE_KEY);
+      // Grace period on load: don't close during the first 4 s to allow the
+      // main window's heartbeat setInterval to fire at least once.
+      if(Date.now() - startedAt < 4000) return;
+      var beat = raw ? parseInt(raw, 10) : 0;
+      if(!beat || Date.now() - beat > 2500){
+        try { window.close(); } catch(_){}
+      }
+    } catch(_){}
+  }, 500);
+})();
+</script>
+
+
+
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <span class="h1">AI RESEARCH</span>
+    <span class="sub">chat &middot; summarize &middot; screen</span>
+  </div>
+  <span class="badge" id="statusBadge">Gemini 1.5 Flash</span>
+</div>
+
+<div class="viewtabs" id="viewtabs">
+  <div class="viewtab active" data-v="chat">Chat</div>
+  <div class="viewtab" data-v="summarize">Summarizer</div>
+  <div class="viewtab" data-v="screener">Screener</div>
+</div>
+
+<div class="body" id="body"></div>
+
+<div class="foot">
+  Powered by Google Gemini &middot; API key in <code style="color:var(--amber)">keys.json</code> &middot; free tier at <span style="color:var(--blue)">aistudio.google.com/apikey</span> &middot; <span class="author">Created by Oscar Zarraga Perez</span>
+</div>
+
+<script>
+const STATE = {
+  view: 'chat',
+  ticker: (new URLSearchParams(location.search).get('sym') || '').toUpperCase(),
+  messages: JSON.parse(localStorage.getItem('ai_chat') || '[]'),
+  busy: false,
+};
+
+document.getElementById('viewtabs').addEventListener('click', e => {
+  const t = e.target.closest('.viewtab'); if(!t) return;
+  document.querySelectorAll('.viewtab').forEach(x => x.classList.toggle('active', x === t));
+  STATE.view = t.dataset.v;
+  render();
+});
+
+function render(){
+  const body = document.getElementById('body');
+  if(STATE.view === 'chat')       body.innerHTML = renderChat();
+  if(STATE.view === 'summarize')  body.innerHTML = renderSummarize();
+  if(STATE.view === 'screener')   body.innerHTML = renderScreener();
+  wire();
+}
+
+/* ============================================================
+   CHAT
+   ============================================================ */
+function renderChat(){
+  const hasMsgs = STATE.messages.length > 0;
+  return `<div class="chat-wrap">
+    <div class="chat-header">
+      <span class="lbl">Ticker context (optional)</span>
+      <input id="chat_tk" placeholder="AAPL" maxlength="14" value="${STATE.ticker}" style="text-transform:uppercase"/>
+      <button class="clr" id="chat_clr">Clear history</button>
+    </div>
+    <div class="chat-messages" id="chat_msgs">
+      ${hasMsgs ? STATE.messages.map(msgHtml).join('') : `
+        <div class="chat-empty">
+          <div class="big">&#9646; ASK ANYTHING ABOUT MARKETS</div>
+          <div>Try one of these to get started:</div>
+          <div style="margin-top:14px">
+            <span class="example">Explain BAC's business model</span>
+            <span class="example">Compare AAPL and MSFT margins over 5 years</span>
+            <span class="example">What is the yield curve signaling right now?</span>
+            <span class="example">What are the key risks for semiconductor stocks in 2026?</span>
+            <span class="example">Break down NVDA's revenue segments</span>
+          </div>
+        </div>
+      `}
+    </div>
+    <div class="chat-input-row">
+      <textarea id="chat_in" placeholder="Ask anything about markets, companies, macro..." ${STATE.busy?'disabled':''}></textarea>
+      <button class="send" id="chat_send" ${STATE.busy?'disabled':''}>${STATE.busy?'Sending...':'Send'}</button>
+    </div>
+  </div>`;
+}
+
+function msgHtml(m){
+  // Very light markdown: **bold** and *italic*, code as `foo`.
+  const t = (m.content || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  return `<div class="msg ${m.role}">
+    <span class="who">${m.role === 'user' ? 'You' : 'Assistant'}</span>
+    <div class="txt">${t}</div>
+  </div>`;
+}
+
+async function chatSend(){
+  const input = document.getElementById('chat_in');
+  const tkInp = document.getElementById('chat_tk');
+  const text = (input.value || '').trim();
+  if(!text) return;
+  STATE.ticker = (tkInp.value || '').toUpperCase().trim();
+  STATE.messages.push({role:'user', content: text});
+  persistChat();
+  STATE.busy = true;
+  render();
+  // Scroll to bottom
+  const msgs = document.getElementById('chat_msgs');
+  msgs.scrollTop = msgs.scrollHeight;
+  try{
+    const r = await fetch('/api/ai/chat', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({messages: STATE.messages, ticker: STATE.ticker}),
+    });
+    const j = await r.json();
+    if(j.error){
+      STATE.messages.push({role:'assistant', content: '**Error:** ' + (j.message || j.error) + (j.error === 'no_key' ? '\n\nGet a free Gemini API key at https://aistudio.google.com/apikey, then add it to keys.json.' : '')});
+    } else {
+      STATE.messages.push({role:'assistant', content: j.text || '(empty response)'});
+    }
+  }catch(e){
+    STATE.messages.push({role:'assistant', content: '**Network error:** ' + (e.message || e)});
+  }
+  persistChat();
+  STATE.busy = false;
+  render();
+  const m2 = document.getElementById('chat_msgs');
+  if(m2) m2.scrollTop = m2.scrollHeight;
+}
+
+function persistChat(){
+  try{ localStorage.setItem('ai_chat', JSON.stringify(STATE.messages)); }catch(_){}
+}
+
+/* ============================================================
+   SUMMARIZER (10-K risk / earnings transcripts)
+   ============================================================ */
+function renderSummarize(){
+  return `<div class="tool-wrap">
+    <div class="tool-card">
+      <div class="h">&#9646; Filing / Transcript Summarizer</div>
+      <label>Kind</label>
+      <select id="sm_kind">
+        <option value="10k">10-K Risk Factors (top 10 ranked)</option>
+        <option value="earnings">Earnings Call Transcript (5-bullet summary)</option>
+      </select>
+      <label>URL of filing or transcript</label>
+      <input id="sm_url" placeholder="https://www.sec.gov/... or https://... (any public HTML page)"/>
+      <button class="btn-primary" id="sm_run">&#9642; Summarize</button>
+      <div class="example">
+        Examples: any SEC EDGAR 10-K URL, seekingalpha.com transcript page,
+        motleyfool.com earnings summary, company IR page. Backend fetches the
+        page text (JavaScript-free) and sends to Gemini.
+      </div>
+    </div>
+    <div id="sm_out"></div>
+  </div>`;
+}
+async function summarizeRun(){
+  const url = document.getElementById('sm_url').value.trim();
+  const kind = document.getElementById('sm_kind').value;
+  if(!url){ document.getElementById('sm_out').innerHTML = '<div class="err">Provide a URL.</div>'; return; }
+  document.getElementById('sm_out').innerHTML = '<div class="loading">Fetching page &amp; summarizing<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>';
+  const btn = document.getElementById('sm_run'); btn.disabled = true;
+  try{
+    const r = await fetch('/api/ai/summarize', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url, kind}),
+    });
+    const j = await r.json();
+    if(j.error){
+      document.getElementById('sm_out').innerHTML = '<div class="err"><b>' + j.error + ':</b> ' + (j.message || '') + (j.error === 'no_key' ? '<br/><br/>Get a free Gemini API key at <code>aistudio.google.com/apikey</code>, then add it to <code>keys.json</code> in the terminal folder.' : '') + '</div>';
+    } else {
+      const html = (j.text || '').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\n/g, '<br/>');
+      document.getElementById('sm_out').innerHTML = '<div class="tool-result">' + html + '</div>';
+    }
+  }catch(e){
+    document.getElementById('sm_out').innerHTML = '<div class="err">Network error: ' + (e.message || e) + '</div>';
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+/* ============================================================
+   NL SCREENER
+   ============================================================ */
+function renderScreener(){
+  return `<div class="tool-wrap">
+    <div class="tool-card">
+      <div class="h">&#9646; Natural-language Screener</div>
+      <label>Describe what you're looking for</label>
+      <textarea id="sc_q" placeholder="Small-cap semis with 20%+ revenue growth and P/E under 25..."></textarea>
+      <button class="btn-primary" id="sc_run">&#9642; Screen</button>
+      <div class="example">
+        Try: <code data-q="Dividend aristocrats with yield above 3% and payout ratio below 60%">Dividend aristocrats with yield &gt;3% and payout ratio &lt;60%</code>
+        <br/><br/><code data-q="Mid-cap software companies growing revenue faster than 30% year over year">Mid-cap SaaS with &gt;30% revenue growth</code>
+        <br/><br/><code data-q="Blue-chip industrials with strong free cash flow and buybacks">Blue-chip industrials with strong FCF + buybacks</code>
+        <br/><br/><code data-q="Small-cap biotech with recent FDA approval and rising short interest">Biotech with recent FDA approval + rising short interest</code>
+      </div>
+    </div>
+    <div id="sc_out"></div>
+  </div>`;
+}
+async function screenerRun(query){
+  const q = query || document.getElementById('sc_q').value.trim();
+  if(!q){ document.getElementById('sc_out').innerHTML = '<div class="err">Describe your criteria.</div>'; return; }
+  if(query) document.getElementById('sc_q').value = q;
+  document.getElementById('sc_out').innerHTML = '<div class="loading">Asking Gemini to find matches<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>';
+  const btn = document.getElementById('sc_run'); btn.disabled = true;
+  try{
+    const r = await fetch('/api/ai/screener', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({query: q}),
+    });
+    const j = await r.json();
+    if(j.error){
+      document.getElementById('sc_out').innerHTML = '<div class="err"><b>' + j.error + ':</b> ' + (j.message || '') + (j.error === 'no_key' ? '<br/><br/>Get a free Gemini key at <code>aistudio.google.com/apikey</code>.' : '') + '</div>';
+      return;
+    }
+    // Parse JSON from the response text.
+    let tickers = [];
+    let raw = (j.text || '').trim();
+    // Strip markdown fence if present
+    raw = raw.replace(/^```json\s*/i, '').replace(/^```\s*/, '').replace(/```\s*$/, '');
+    try{
+      const parsed = JSON.parse(raw);
+      tickers = parsed.tickers || parsed || [];
+    }catch(_){
+      // Fallback: try to extract JSON block
+      const m = raw.match(/\{[\s\S]*\}/);
+      if(m){ try{ tickers = (JSON.parse(m[0]).tickers) || []; }catch(_){} }
+    }
+    if(!Array.isArray(tickers) || !tickers.length){
+      document.getElementById('sc_out').innerHTML = '<div class="err">Response didn\'t parse as ticker list.<br/><br/>' + raw.slice(0, 400).replace(/</g,'&lt;').replace(/\n/g,'<br/>') + '</div>';
+      return;
+    }
+    // Render results, then load live quotes
+    document.getElementById('sc_out').innerHTML = `
+      <div style="color:var(--dim);font-size:10px;letter-spacing:1.5px;margin-top:16px;margin-bottom:8px">${tickers.length} MATCHES &middot; CLICK TICKER TO OPEN IN MARKETS</div>
+      <div class="screener-results">${tickers.map((t, i) => `
+        <div class="screener-cell">
+          <span class="sym" data-open="${t.symbol}">${t.symbol}</span>
+          <span class="reason">${(t.reason || '').replace(/</g,'&lt;')}</span>
+          <span class="quote" id="q_${i}">Loading quote&hellip;</span>
+        </div>
+      `).join('')}</div>`;
+    // Wire ticker clicks
+    document.querySelectorAll('[data-open]').forEach(el => el.addEventListener('click', () => {
+      try{ window.parent.postMessage({type:'unified-terminal:focus-tab', tabId:'markets', symbol: el.dataset.open}, '*'); }catch(_){}
+    }));
+    // Fetch quotes in a single batch
+    try{
+      const syms = tickers.map(t => t.symbol).join(',');
+      const rq = await fetch('/api/quote?symbols=' + encodeURIComponent(syms), {cache:'no-store'});
+      const jq = await rq.json();
+      const results = ((jq || {}).quoteResponse || {}).result || [];
+      const byS = Object.fromEntries(results.map(x => [String(x.symbol||'').toUpperCase(), x]));
+      tickers.forEach((t, i) => {
+        const el = document.getElementById('q_' + i);
+        if(!el) return;
+        const q = byS[String(t.symbol).toUpperCase()];
+        if(!q || q.regularMarketPrice == null){ el.textContent = 'no quote'; return; }
+        const px = q.regularMarketPrice;
+        const chg = q.regularMarketChangePercent;
+        const up = chg >= 0;
+        el.className = 'quote ' + (up ? 'up' : 'dn');
+        el.innerHTML = '$' + px.toFixed(2) + ' &nbsp; ' + (up?'+':'') + (chg == null ? '—' : chg.toFixed(2) + '%');
+      });
+    }catch(_){}
+  }catch(e){
+    document.getElementById('sc_out').innerHTML = '<div class="err">Network error: ' + (e.message || e) + '</div>';
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+/* ============================================================
+   Wire common handlers per view
+   ============================================================ */
+function wire(){
+  if(STATE.view === 'chat'){
+    const send = document.getElementById('chat_send');
+    const inp = document.getElementById('chat_in');
+    if(send) send.addEventListener('click', chatSend);
+    if(inp)  inp.addEventListener('keydown', e => {
+      if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); chatSend(); }
+    });
+    document.querySelectorAll('.chat-empty .example').forEach(el => {
+      el.addEventListener('click', () => {
+        document.getElementById('chat_in').value = el.textContent;
+        chatSend();
+      });
+    });
+    // Two-click confirmation (confirm() dialogs are unreliable in sandboxed iframes)
+    const clr = document.getElementById('chat_clr');
+    if(clr){
+      let armed = false;
+      clr.addEventListener('click', () => {
+        if(!STATE.messages.length) return;
+        if(!armed){
+          armed = true;
+          clr.textContent = 'Click again to confirm';
+          clr.style.color = 'var(--red)';
+          clr.style.borderColor = 'rgba(255,59,48,0.5)';
+          setTimeout(() => { if(armed){ armed = false; clr.textContent = 'Clear history'; clr.style.color = ''; clr.style.borderColor = ''; } }, 2500);
+          return;
+        }
+        STATE.messages = []; persistChat(); render();
+      });
+    }
+    if(inp) inp.focus();
+  }
+  if(STATE.view === 'summarize'){
+    const run = document.getElementById('sm_run');
+    if(run) run.addEventListener('click', summarizeRun);
+  }
+  if(STATE.view === 'screener'){
+    const run = document.getElementById('sc_run');
+    if(run) run.addEventListener('click', () => screenerRun());
+    document.querySelectorAll('.tool-card [data-q]').forEach(el => el.addEventListener('click', () => screenerRun(el.dataset.q)));
+  }
+}
+
+// Load symbol from parent postMessage (e.g. clicking a ticker anywhere in terminal)
+window.addEventListener('message', e => {
+  const d = e.data || {};
+  if(d.type === 'unified-terminal:load-symbol' && d.symbol){
+    STATE.ticker = String(d.symbol).toUpperCase();
+    if(STATE.view === 'chat'){
+      const tk = document.getElementById('chat_tk');
+      if(tk) tk.value = STATE.ticker;
+    }
+  }
+});
+
+render();
+</script>
+</body>
+</html>

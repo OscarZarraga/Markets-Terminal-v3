@@ -1,0 +1,571 @@
+<!doctype html>
+<!--
+  Charts Grid - Markets Terminal v3.2
+  2x2 / 1x3 / 4x1 grid of independent mini-charts. Each cell has its own
+  ticker input; range applies globally so comparisons are aligned.
+  Created by Oscar Zarraga Perez - MIT License
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Charts Grid - Terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#000; --line:#1d1d1d; --line2:#2a1a05;
+  --text:#fff; --muted:#e8e8e8; --dim:#b8b8b8; --faint:#555;
+  --orange:#ff8c00; --amber:#ffb000; --green:#00d68f; --red:#ff3b30; --blue:#4ea1ff;
+  --mono:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100vh;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;}
+body{display:flex;flex-direction:column;overflow:hidden;}
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-track{background:#000;}
+::-webkit-scrollbar-thumb{background:#222;}
+
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:8px 20px;background:linear-gradient(180deg,#1a0e02,#0a0703);border-bottom:1px solid var(--line2);flex-shrink:0;gap:20px;}
+.topbar .brand{display:flex;align-items:center;gap:12px;}
+.topbar .dot{width:8px;height:8px;background:var(--orange);border-radius:1px;box-shadow:0 0 8px var(--orange);}
+.topbar .h1{color:var(--orange);font-weight:700;letter-spacing:3px;font-size:13px;}
+.topbar .sub{color:var(--muted);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;}
+
+.controls{display:flex;align-items:center;gap:14px;}
+.controls .lbl{color:var(--dim);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;margin-right:4px;}
+.controls .grp{display:flex;gap:1px;}
+.controls .grp .btn{padding:4px 10px;border:1px solid var(--line2);color:var(--dim);background:transparent;font-size:10px;letter-spacing:1px;cursor:pointer;font-family:inherit;text-transform:uppercase;}
+.controls .grp .btn.active{background:#2a1a05;color:var(--amber);border-color:var(--amber);}
+.controls .grp .btn:hover{color:var(--text);}
+
+.grid-wrap{flex:1;min-height:0;background:var(--line);padding:6px;overflow:auto;}
+.grid-host{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;}
+.cell-head .rmcell{color:var(--red);cursor:pointer;font-size:14px;line-height:1;padding:0 6px;flex-shrink:0;user-select:none;}
+.cell-head .rmcell:hover{color:#ff6b60;}
+
+/* Per-cell range strip: sits below the ticker row. Each button is compact
+   so all six fit even in narrow cells. */
+.cell-range{display:flex;gap:1px;padding:3px 10px 5px;border-bottom:1px solid var(--line2);background:#080703;flex-shrink:0;}
+.cell-range .rbtn{padding:2px 6px;border:1px solid var(--line2);color:var(--dim);background:transparent;font-size:9px;letter-spacing:1px;cursor:pointer;font-family:inherit;text-transform:uppercase;flex:1;text-align:center;}
+.cell-range .rbtn.active{background:#120a02;color:var(--amber);border-color:var(--amber);}
+.cell-range .rbtn:hover{color:var(--text);}
+
+/* Each chart cell is independently resizable via the native corner handle.
+   The bottom-right corner drag handle comes from `resize: both`; `overflow: hidden`
+   is required for the browser to expose the handle. Amber tint for visibility. */
+.cell{background:#000;display:flex;flex-direction:column;
+      resize:both;overflow:hidden;
+      min-width:220px;min-height:160px;
+      border:1px solid var(--line);
+      position:relative;}
+.cell::after{content:"";position:absolute;right:0;bottom:0;width:14px;height:14px;
+             background:linear-gradient(135deg,transparent 55%,var(--amber) 55%,var(--amber) 62%,transparent 62%,transparent 72%,var(--amber) 72%,var(--amber) 80%,transparent 80%);
+             pointer-events:none;opacity:0.75;}
+.cell-head{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line2);flex-shrink:0;background:#080703;}
+.cell-head input{background:#000;border:1px solid var(--line2);color:var(--amber);padding:3px 8px;font-family:inherit;font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;width:100px;outline:none;}
+.cell-head input:focus{border-color:var(--orange);}
+.cell-head .price{font-size:11px;color:var(--text);font-variant-numeric:tabular-nums;font-weight:600;}
+.cell-head .change{font-size:10px;font-variant-numeric:tabular-nums;}
+.cell-head .change.up{color:var(--green);}
+.cell-head .change.dn{color:var(--red);}
+.cell-head .name{color:var(--dim);font-size:10px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cell-body{flex:1;min-height:0;position:relative;background:#000;}
+.cell-body .loading{color:var(--dim);font-size:11px;padding:10px;letter-spacing:1px;}
+.cell-body .err{color:var(--red);font-size:11px;padding:10px;letter-spacing:1px;}
+
+.foot{padding:6px 20px;color:var(--dim);font-size:9px;text-align:center;letter-spacing:1px;border-top:1px solid var(--line);background:#050505;flex-shrink:0;}
+.foot .author{color:var(--amber);font-weight:700;}
+</style>
+</head>
+<body>
+<script>
+/* Terminal_v4 pop-out watchdog. Self-closes this window the moment the main
+   Terminal window is gone. Uses a localStorage heartbeat (synchronous, shared
+   across every same-origin window, works even under strict COOP). Only runs
+   in top-level windows so iframes inside the shell are not affected. */
+(function(){
+  if(window !== window.top) return;
+  var ALIVE_KEY = 'terminal_v4_alive';
+  var startedAt = Date.now();
+  setInterval(function(){
+    try {
+      var raw = localStorage.getItem(ALIVE_KEY);
+      // Grace period on load: don't close during the first 4 s to allow the
+      // main window's heartbeat setInterval to fire at least once.
+      if(Date.now() - startedAt < 4000) return;
+      var beat = raw ? parseInt(raw, 10) : 0;
+      if(!beat || Date.now() - beat > 2500){
+        try { window.close(); } catch(_){}
+      }
+    } catch(_){}
+  }, 500);
+})();
+</script>
+
+
+
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <span class="h1">CHARTS GRID</span>
+    <span class="sub">side-by-side comparison</span>
+  </div>
+  <div class="controls">
+    <span class="lbl">Layout</span>
+    <div class="grp" id="layoutPicker">
+      <button class="btn" data-c="1" data-r="2">1&times;2</button>
+      <button class="btn active" data-c="2" data-r="2">2&times;2</button>
+      <button class="btn" data-c="3" data-r="2">3&times;2</button>
+      <button class="btn" data-c="4" data-r="2">4&times;2</button>
+      <button class="btn" data-c="3" data-r="3">3&times;3</button>
+    </div>
+    <button id="addCell" class="btn" title="Add another chart cell"
+            style="padding:4px 10px;border:1px solid var(--line2);color:var(--amber);background:transparent;font-size:10px;letter-spacing:1px;cursor:pointer;font-family:inherit;text-transform:uppercase;margin-left:8px">+ Cell</button>
+    <button id="autoTile" class="btn" title="Re-tile all cells to fill the window"
+            style="padding:4px 10px;border:1px solid var(--line2);color:var(--dim);background:transparent;font-size:10px;letter-spacing:1px;cursor:pointer;font-family:inherit;text-transform:uppercase;margin-left:4px">Auto Tile</button>
+    <span class="lbl" style="margin-left:14px">Mode</span>
+    <div class="grp" id="modePicker">
+      <button class="btn active" data-m="line">Line</button>
+      <button class="btn" data-m="candle">Candles</button>
+      <button class="btn" data-m="pct">% Return</button>
+    </div>
+  </div>
+</div>
+
+<div class="grid-wrap">
+  <div id="grid" class="grid-host"></div>
+</div>
+
+<div class="foot">
+  Data: Yahoo via /api/chart &middot; <span class="author">Created by Oscar Zarraga Perez</span>
+</div>
+
+<script>
+const DEFAULT_TICKERS = ['AAPL','MSFT','GOOGL','META','NVDA','AMZN','TSLA','JPM'];
+const DEFAULT_CELL_W = 640, DEFAULT_CELL_H = 380;
+const MIN_CELL_W = 220, MIN_CELL_H = 160;
+
+// Range presets. Each entry: label, Yahoo range string, Yahoo interval string.
+const CELL_RANGES = [
+  { lbl: '5D',  r: '5d',  i: '15m' },
+  { lbl: '1M',  r: '1mo', i: '1d'  },
+  { lbl: '3M',  r: '3mo', i: '1d'  },
+  { lbl: '6M',  r: '6mo', i: '1d'  },
+  { lbl: '1Y',  r: '1y',  i: '1d'  },
+  { lbl: '5Y',  r: '5y',  i: '1wk' },
+  { lbl: '10Y', r: '10y', i: '1wk' },
+];
+
+const STATE = {
+  // Global defaults used when a cell has no per-cell range yet.
+  range:  localStorage.getItem('chgrid_range')  || '1y',
+  interval: localStorage.getItem('chgrid_interval') || '1d',
+  mode:   localStorage.getItem('chgrid_mode')   || 'line',
+  cells:  JSON.parse(localStorage.getItem('chgrid_cells') || 'null') || DEFAULT_TICKERS.slice(0, 4),
+  // Per-cell arrays (parallel to `cells`):
+  sizes:  JSON.parse(localStorage.getItem('chgrid_sizes')  || 'null') || [],
+  ranges: JSON.parse(localStorage.getItem('chgrid_ranges') || 'null') || [],
+};
+
+function _defaultRange(){ return { r: STATE.range, i: STATE.interval }; }
+
+const grid = document.getElementById('grid');
+const wrap = document.querySelector('.grid-wrap');
+
+// Debounced per-cell chart redraw: when a cell is resized via the corner
+// handle, we save the new size and rerender that cell's SVG at the new
+// dimensions. Debounced so a fast drag doesn't fire dozens of fetches.
+const _resizeTimers = {};
+function _scheduleCellReload(i){
+  clearTimeout(_resizeTimers[i]);
+  _resizeTimers[i] = setTimeout(() => loadCell(i), 180);
+}
+
+let _resizeObs = null;
+function _watchCell(i, el){
+  if(!_resizeObs){
+    _resizeObs = new ResizeObserver(entries => {
+      for(const entry of entries){
+        const idx = parseInt(entry.target.dataset.i, 10);
+        if(!isFinite(idx)) continue;
+        const w = Math.round(entry.contentRect.width);
+        const h = Math.round(entry.contentRect.height);
+        STATE.sizes[idx] = { w, h };
+        _scheduleCellReload(idx);
+      }
+      persistState();
+    });
+  }
+  _resizeObs.observe(el);
+}
+
+function render(){
+  if(_resizeObs){ _resizeObs.disconnect(); _resizeObs = null; }
+
+  // Ensure sizes / ranges arrays are aligned to cells; fill in defaults for new cells.
+  while(STATE.sizes.length  < STATE.cells.length){ STATE.sizes.push({ w: DEFAULT_CELL_W, h: DEFAULT_CELL_H }); }
+  while(STATE.ranges.length < STATE.cells.length){ STATE.ranges.push(_defaultRange()); }
+  STATE.sizes.length  = STATE.cells.length;
+  STATE.ranges.length = STATE.cells.length;
+
+  grid.innerHTML = STATE.cells.map((sym, i) => {
+    const s = STATE.sizes[i] || { w: DEFAULT_CELL_W, h: DEFAULT_CELL_H };
+    const w = Math.max(MIN_CELL_W, s.w|0 || DEFAULT_CELL_W);
+    const h = Math.max(MIN_CELL_H, s.h|0 || DEFAULT_CELL_H);
+    const rg = STATE.ranges[i] || _defaultRange();
+    const rangeBtns = CELL_RANGES.map(rp => `
+      <span class="rbtn ${rp.r === rg.r ? 'active' : ''}" data-idx="${i}" data-r="${rp.r}" data-i="${rp.i}">${rp.lbl}</span>
+    `).join('');
+    return `
+    <div class="cell" data-i="${i}" style="width:${w}px;height:${h}px">
+      <div class="cell-head">
+        <input type="text" data-idx="${i}" value="${sym}" maxlength="14" spellcheck="false"/>
+        <span class="price"  id="p_${i}">&mdash;</span>
+        <span class="change" id="c_${i}"></span>
+        <span class="name"   id="n_${i}"></span>
+        <span class="popcell" data-idx="${i}" title="Pop out this chart in a standalone window"
+              style="padding:2px 8px;border:1px solid #2a1a05;cursor:pointer;font-size:9px;letter-spacing:1px;color:var(--amber);background:transparent;flex-shrink:0">&#10696; POP OUT</span>
+        <span class="rmcell" data-idx="${i}" title="Remove this cell">&times;</span>
+      </div>
+      <div class="cell-range" data-i="${i}">${rangeBtns}</div>
+      <div class="cell-body" id="b_${i}"><div class="loading">Loading&hellip;</div></div>
+    </div>
+  `;
+  }).join('');
+
+  // Observe each cell for user resize.
+  grid.querySelectorAll('.cell').forEach((el, i) => _watchCell(i, el));
+
+  // Wire ticker inputs
+  grid.querySelectorAll('input').forEach(inp => {
+    inp.addEventListener('change', e => {
+      const idx = parseInt(inp.dataset.idx);
+      const val = inp.value.toUpperCase().trim();
+      if(!val) return;
+      STATE.cells[idx] = val;
+      inp.value = val;
+      persistState();
+      loadCell(idx);
+    });
+    inp.addEventListener('keydown', e => { if(e.key === 'Enter') inp.blur(); });
+  });
+
+  // Wire per-cell POP OUT: uses this cell's own range/interval so the popup
+  // matches what the user is viewing.
+  grid.querySelectorAll('.popcell').forEach(el => {
+    el.addEventListener('click', () => {
+      const idx = parseInt(el.dataset.idx);
+      const sym = STATE.cells[idx];
+      if(!sym) return;
+      const rg = STATE.ranges[idx] || _defaultRange();
+      const url = '/chart_popup.html?sym=' + encodeURIComponent(sym)
+                + '&range=' + encodeURIComponent(rg.r)
+                + '&interval=' + encodeURIComponent(rg.i);
+      const w = 1200, h = 780;
+      const left = Math.max(0, (screen.availWidth - w) / 2);
+      const top  = Math.max(0, (screen.availHeight - h) / 2);
+      try{
+        window.parent.postMessage({type:'terminal:popout', url, w, h, left, top}, '*');
+      }catch(_){}
+    });
+  });
+
+  // Wire per-cell remove (X) — reject if this is the last remaining cell.
+  grid.querySelectorAll('.rmcell').forEach(el => {
+    el.addEventListener('click', () => {
+      if(STATE.cells.length <= 1) return;
+      const idx = parseInt(el.dataset.idx);
+      STATE.cells.splice(idx, 1);
+      STATE.sizes.splice(idx, 1);
+      STATE.ranges.splice(idx, 1);
+      persistState();
+      render();
+    });
+  });
+
+  // Wire per-cell range strip: only the clicked cell reloads.
+  grid.querySelectorAll('.rbtn').forEach(el => {
+    el.addEventListener('click', () => {
+      const idx = parseInt(el.dataset.idx);
+      const r = el.dataset.r;
+      const iv = el.dataset.i;
+      STATE.ranges[idx] = { r, i: iv };
+      // Update active class within just this cell's strip.
+      const strip = grid.querySelector('.cell-range[data-i="' + idx + '"]');
+      if(strip){ strip.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('active', b === el)); }
+      persistState();
+      loadCell(idx);
+    });
+  });
+
+  // Load all cells (charts render into their current cell size).
+  STATE.cells.forEach((_, i) => loadCell(i));
+}
+
+/* Auto-Tile: reset every cell to a rough square grid that fills the wrap. */
+function autoTile(){
+  const n = STATE.cells.length;
+  if(!n) return;
+  const cols = Math.max(1, Math.round(Math.sqrt(n)));
+  const rows = Math.ceil(n / cols);
+  _tileTo(cols, rows);
+}
+
+/* Apply a preset shape: cols x rows. Pads or truncates STATE.cells so the
+   count matches, then tiles all cells to fit the window. */
+function applyLayout(cols, rows){
+  const target = cols * rows;
+  while(STATE.cells.length < target){
+    const next = DEFAULT_TICKERS[STATE.cells.length % DEFAULT_TICKERS.length] || 'SPY';
+    STATE.cells.push(next);
+    STATE.sizes.push({ w: DEFAULT_CELL_W, h: DEFAULT_CELL_H });
+    STATE.ranges.push(_defaultRange());
+  }
+  if(STATE.cells.length > target){
+    STATE.cells.length  = target;
+    STATE.sizes.length  = target;
+    STATE.ranges.length = target;
+  }
+  _tileTo(cols, rows);
+}
+
+/* Shared tiler: sizes every cell to fill the wrap in a cols x rows grid. */
+function _tileTo(cols, rows){
+  const availW = wrap.clientWidth  - 12 - (cols - 1) * 6;
+  const availH = wrap.clientHeight - 12 - (rows - 1) * 6;
+  const w = Math.max(MIN_CELL_W, Math.floor(availW / cols));
+  const h = Math.max(MIN_CELL_H, Math.floor(availH / rows));
+  STATE.sizes = STATE.cells.map(() => ({ w, h }));
+  persistState();
+  render();
+}
+
+function persistState(){
+  try{
+    localStorage.setItem('chgrid_range',    STATE.range);
+    localStorage.setItem('chgrid_interval', STATE.interval);
+    localStorage.setItem('chgrid_mode',     STATE.mode);
+    localStorage.setItem('chgrid_cells',    JSON.stringify(STATE.cells));
+    localStorage.setItem('chgrid_sizes',    JSON.stringify(STATE.sizes));
+    localStorage.setItem('chgrid_ranges',   JSON.stringify(STATE.ranges));
+  }catch(_){}
+}
+
+async function loadCell(i){
+  const sym = STATE.cells[i];
+  const body = document.getElementById('b_' + i);
+  const priceEl = document.getElementById('p_' + i);
+  const changeEl = document.getElementById('c_' + i);
+  const nameEl = document.getElementById('n_' + i);
+  body.innerHTML = '<div class="loading">Loading&hellip;</div>';
+  try{
+    // Use this cell's own range/interval (each cell picks independently).
+    const rg = STATE.ranges[i] || _defaultRange();
+    // 5Y trick: Yahoo's range=5y often truncates to ~2 years. Ask for 10Y and
+    // trim client-side so 5Y is always exactly 5 years.
+    const fetchRange = rg.r === '5y' ? '10y' : rg.r;
+    const r = await fetch('/api/chart/' + encodeURIComponent(sym) + '?range=' + fetchRange + '&interval=' + rg.i, {cache: 'no-store'});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const res = j && j.chart && j.chart.result && j.chart.result[0];
+    if(!res) throw new Error('no data');
+    const meta = res.meta || {};
+    nameEl.textContent = meta.shortName || meta.longName || '';
+    const ts = res.timestamp || [];
+    const q = (res.indicators && res.indicators.quote && res.indicators.quote[0]) || {};
+    const opens  = q.open  || [];
+    const highs  = q.high  || [];
+    const lows   = q.low   || [];
+    const closes = q.close || [];
+    let bars = [];
+    for(let k = 0; k < ts.length; k++){
+      const c = closes[k];
+      if(c == null || !isFinite(c)) continue;
+      bars.push({
+        t: ts[k],
+        o: (opens[k] != null && isFinite(opens[k])) ? opens[k] : c,
+        h: (highs[k] != null && isFinite(highs[k])) ? highs[k] : c,
+        l: (lows[k]  != null && isFinite(lows[k]))  ? lows[k]  : c,
+        c: c,
+      });
+    }
+    // Trim 10Y payload down to last 5Y when the user asked for 5Y.
+    if(rg.r === '5y' && bars.length){
+      const cutoff = Math.floor(Date.now() / 1000) - 5 * 365 * 86400;
+      const trimmed = bars.filter(b => b.t >= cutoff);
+      if(trimmed.length) bars = trimmed;
+    }
+    if(!bars.length) throw new Error('no bars');
+    const pts = bars.map(b => [b.t, b.c]);   // convenience for line/pct modes
+    const last = pts[pts.length - 1][1];
+    const first = pts[0][1];
+    const chg = last - first;
+    const pct = (chg / first) * 100;
+    priceEl.textContent = '$' + last.toLocaleString(undefined, {maximumFractionDigits: 2});
+    changeEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+    changeEl.className = 'change ' + (pct >= 0 ? 'up' : 'dn');
+    if(STATE.mode === 'candle'){
+      drawCandleChart(body, bars);
+    } else {
+      drawChart(body, pts, pct >= 0 ? '#00d68f' : '#ff3b30');
+    }
+  }catch(e){
+    body.innerHTML = '<div class="err">' + sym + ': ' + (e.message || e) + '</div>';
+    priceEl.textContent = '—';
+    changeEl.textContent = '';
+    nameEl.textContent = '';
+  }
+}
+
+function drawChart(host, pts, color){
+  const W = host.clientWidth  || 300;
+  const H = host.clientHeight || 200;
+  const PL = 38, PR = 8, PT = 8, PB = 16;
+
+  // Percentage mode: normalize to first bar
+  let ys = pts.map(p => p[1]);
+  const base = ys[0];
+  if(STATE.mode === 'pct'){
+    ys = ys.map(v => (v / base - 1) * 100);
+  }
+
+  const minV = Math.min(...ys);
+  const maxV = Math.max(...ys);
+  const pad = (maxV - minV) * 0.06 || 1;
+  const xFn = i => PL + (W - PL - PR) * (i / Math.max(1, pts.length - 1));
+  const yFn = v => PT + (H - PT - PB) * (1 - (v - (minV - pad)) / ((maxV + pad) - (minV - pad)));
+
+  // Build line path
+  const d = ys.map((v, i) => (i === 0 ? 'M ' : 'L ') + xFn(i).toFixed(1) + ' ' + yFn(v).toFixed(1)).join(' ');
+  // Area fill
+  const area = d + ` L ${xFn(ys.length - 1).toFixed(1)} ${yFn(minV - pad).toFixed(1)} L ${xFn(0).toFixed(1)} ${yFn(minV - pad).toFixed(1)} Z`;
+
+  const yTicks = [];
+  for(let k = 0; k <= 3; k++){
+    const v = (minV - pad) + ((maxV + pad) - (minV - pad)) * (k / 3);
+    const yv = yFn(v);
+    const lbl = STATE.mode === 'pct' ? ((v >= 0 ? '+' : '') + v.toFixed(1) + '%') : (v.toFixed(2));
+    yTicks.push(`<line x1="${PL}" y1="${yv}" x2="${W - PR}" y2="${yv}" stroke="#1a1a1a"/>
+                 <text x="${PL - 4}" y="${yv + 3}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="end">${lbl}</text>`);
+  }
+
+  const xTicks = [];
+  const nT = 4;
+  for(let k = 0; k <= nT; k++){
+    const i = Math.round((pts.length - 1) * (k / nT));
+    const dt = new Date(pts[i][0] * 1000);
+    xTicks.push(`<text x="${xFn(i)}" y="${H - 4}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="middle">${dt.toLocaleDateString('en-US', {month:'short', year:'2-digit'})}</text>`);
+  }
+
+  host.innerHTML = `<svg width="${W}" height="${H}">
+    ${yTicks.join('')}
+    <path d="${area}" fill="${color}" opacity="0.10"/>
+    <path d="${d}"    fill="none" stroke="${color}" stroke-width="1.4"/>
+    ${xTicks.join('')}
+  </svg>`;
+}
+
+/* ==========================================================================
+   Candlestick renderer - green candle when close>=open, red otherwise.
+   Wick from high to low. Volume ignored here (mini-charts stay clean).
+   ========================================================================== */
+function drawCandleChart(host, bars){
+  const W = host.clientWidth  || 300;
+  const H = host.clientHeight || 200;
+  const PL = 38, PR = 8, PT = 8, PB = 16;
+  const highs = bars.map(b => b.h);
+  const lows  = bars.map(b => b.l);
+  const minV = Math.min(...lows);
+  const maxV = Math.max(...highs);
+  const pad = (maxV - minV) * 0.06 || 1;
+  const xFn = i => PL + (W - PL - PR) * ((i + 0.5) / bars.length);
+  const yFn = v => PT + (H - PT - PB) * (1 - (v - (minV - pad)) / ((maxV + pad) - (minV - pad)));
+  const bw = Math.max(1, (W - PL - PR) / bars.length * 0.72);
+  const yTicks = [];
+  for(let k = 0; k <= 3; k++){
+    const v = (minV - pad) + ((maxV + pad) - (minV - pad)) * (k / 3);
+    const yv = yFn(v);
+    yTicks.push(`<line x1="${PL}" y1="${yv}" x2="${W - PR}" y2="${yv}" stroke="#1a1a1a"/>
+                 <text x="${PL - 4}" y="${yv + 3}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="end">${v.toFixed(2)}</text>`);
+  }
+  const candleSvg = bars.map((b, i) => {
+    const xi = xFn(i);
+    const up = b.c >= b.o;
+    const col = up ? '#00d68f' : '#ff3b30';
+    const yo = yFn(b.o), yc = yFn(b.c);
+    const yh = yFn(b.h), yl = yFn(b.l);
+    const top = Math.min(yo, yc);
+    const bodyH = Math.max(1, Math.abs(yc - yo));
+    return `<line x1="${xi.toFixed(1)}" y1="${yh.toFixed(1)}" x2="${xi.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="${col}" stroke-width="1"/>
+            <rect x="${(xi - bw/2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${bodyH.toFixed(1)}" fill="${col}" stroke="${col}"/>`;
+  }).join('');
+  const xTicks = [];
+  const nT = 4;
+  for(let k = 0; k <= nT; k++){
+    const i = Math.round((bars.length - 1) * (k / nT));
+    const dt = new Date(bars[i].t * 1000);
+    xTicks.push(`<text x="${xFn(i).toFixed(1)}" y="${H - 4}" fill="#888" font-size="9" font-family="JetBrains Mono" text-anchor="middle">${dt.toLocaleDateString('en-US', {month:'short', year:'2-digit'})}</text>`);
+  }
+  host.innerHTML = `<svg width="${W}" height="${H}">${yTicks.join('')}${candleSvg}${xTicks.join('')}</svg>`;
+}
+
+// Wire pickers (Range is now per-cell — wired inside render()).
+document.getElementById('modePicker').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  STATE.mode = b.dataset.m;
+  document.querySelectorAll('#modePicker .btn').forEach(x => x.classList.toggle('active', x === b));
+  persistState();
+  STATE.cells.forEach((_, i) => loadCell(i));
+});
+
+// + Cell button: append a new default ticker with default range.
+document.getElementById('addCell').addEventListener('click', () => {
+  const next = DEFAULT_TICKERS[STATE.cells.length % DEFAULT_TICKERS.length] || 'SPY';
+  STATE.cells.push(next);
+  STATE.sizes.push({ w: DEFAULT_CELL_W, h: DEFAULT_CELL_H });
+  STATE.ranges.push(_defaultRange());
+  persistState();
+  render();
+});
+
+// Auto Tile button: reset every cell to a rough square layout that fills the wrap.
+document.getElementById('autoTile').addEventListener('click', autoTile);
+
+// Layout preset picker: 1x2 / 2x2 / 3x2 / 4x2 / 3x3. Pads or truncates cells.
+document.getElementById('layoutPicker').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  const cols = parseInt(b.dataset.c, 10);
+  const rows = parseInt(b.dataset.r, 10);
+  document.querySelectorAll('#layoutPicker .btn').forEach(x => x.classList.toggle('active', x === b));
+  applyLayout(cols, rows);
+});
+
+// Set initial mode buttons from saved state (Range active state is per-cell).
+document.querySelectorAll('#modePicker  .btn').forEach(b => b.classList.toggle('active', b.dataset.m === STATE.mode));
+
+// Always start every session with a 2x2 layout filling the window. User can
+// then click a different preset (3x2 / 4x2 / etc.), add cells with + CELL,
+// or drag any cell's corner to freely resize — those in-session changes stick
+// until reload, at which point we snap back to a clean 2x2 again.
+document.querySelectorAll('#layoutPicker .btn').forEach(b => b.classList.toggle('active', b.dataset.c === '2' && b.dataset.r === '2'));
+
+// The iframe/flex container may not have final pixel dimensions on script
+// execution, so we defer applyLayout until wrap has non-zero height. Without
+// this the wrap.clientHeight read inside _tileTo returns 0 and every cell
+// snaps to MIN_CELL_H (160px), giving a squashed one-row layout.
+function _bootLayout(){
+  if(wrap.clientWidth < 40 || wrap.clientHeight < 40){
+    requestAnimationFrame(_bootLayout);
+    return;
+  }
+  applyLayout(2, 2);
+}
+requestAnimationFrame(_bootLayout);
+
+window.addEventListener('resize', () => {
+  clearTimeout(window._rt);
+  window._rt = setTimeout(() => STATE.cells.forEach((_, i) => loadCell(i)), 200);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1268 @@
+<!doctype html>
+<!--
+  Portfolio Workspace - Markets Terminal v3 (redesign v2)
+  Hero hierarchy + chip strip + allocation donut + inline trade buttons.
+  Click-to-open tickers + Restart with confirmation modal.
+  Paper trading: equities + crypto + cash, any amount, no broker.
+  Created by Oscar Zarraga Perez - MIT License
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Portfolio · Terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#000; --panel:#0b0b0b; --line:#1d1d1d; --line2:#2a1a05;
+  --text:#ffffff; --muted:#e8e8e8; --dim:#b8b8b8; --faint:#555;
+  --orange:#ff8c00; --amber:#ffb000; --green:#00d68f; --red:#ff3b30;
+  --blue:#4ea1ff; --purple:#b58cff; --pink:#ff6b9d; --gold:#ffd700;
+  --mono:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100vh;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;}
+body{display:flex;flex-direction:column;overflow:hidden;}
+button,input,select{font-family:inherit;font-size:inherit;color:inherit;}
+button{cursor:pointer;}
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-track{background:#000;}
+::-webkit-scrollbar-thumb{background:#222;}
+::-webkit-scrollbar-thumb:hover{background:#333;}
+a{color:var(--blue);text-decoration:none;}a:hover{text-decoration:underline;}
+
+/* ---------- TOPBAR ---------- */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 24px;background:linear-gradient(180deg,#1a0e02,#0a0703);
+  border-bottom:1px solid var(--line2);flex-shrink:0;
+}
+.topbar .brand{display:flex;align-items:center;gap:14px;}
+.topbar .dot{width:8px;height:8px;background:var(--orange);border-radius:1px;box-shadow:0 0 8px var(--orange);}
+.topbar .h1{color:var(--orange);font-weight:700;letter-spacing:3px;font-size:13px;}
+.topbar .sub{color:var(--muted);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;}
+.topbar .actions{display:flex;gap:8px;align-items:center;}
+.topbar .ts{color:var(--dim);font-size:10px;letter-spacing:1px;margin-right:8px;}
+.topbar .btn{
+  padding:5px 12px;border:1px solid var(--line2);color:var(--amber);
+  background:transparent;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;
+}
+.topbar .btn:hover{background:#2a1a05;color:var(--orange);}
+.topbar .btn.danger{color:var(--red);border-color:rgba(255,59,48,0.5);}
+.topbar .btn.danger:hover{background:rgba(255,59,48,0.15);color:var(--red);}
+
+/* ---------- HERO ---------- */
+.hero{
+  padding:22px 24px 18px;
+  background:linear-gradient(180deg,#120902 0%, #050402 100%);
+  border-bottom:1px solid var(--line);
+  display:grid;grid-template-columns:1fr auto;gap:32px;align-items:end;
+  flex-shrink:0;
+}
+.hero .hero-main{display:flex;flex-direction:column;gap:4px;}
+.hero .hero-lbl{color:var(--dim);font-size:10px;letter-spacing:3px;text-transform:uppercase;}
+.hero .hero-val{
+  color:var(--text);font-size:38px;font-weight:700;
+  font-variant-numeric:tabular-nums;letter-spacing:0.5px;line-height:1;
+}
+.hero .hero-sub{color:var(--muted);font-size:11px;letter-spacing:0.5px;margin-top:6px;}
+.hero .hero-day{display:flex;flex-direction:column;align-items:flex-end;gap:4px;}
+.hero .day-lbl{color:var(--dim);font-size:10px;letter-spacing:2px;text-transform:uppercase;}
+.hero .day-val{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;}
+.hero .day-pct{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;}
+.hero .day-val.up,.hero .day-pct.up{color:var(--green);}
+.hero .day-val.dn,.hero .day-pct.dn{color:var(--red);}
+.hero .day-val.mu,.hero .day-pct.mu{color:var(--dim);}
+
+/* ---------- CHIP STRIP ---------- */
+.chips{
+  display:grid;grid-template-columns:repeat(5,1fr);gap:1px;
+  background:var(--line);padding:1px;flex-shrink:0;
+}
+.chip{
+  background:#0a0703;padding:9px 16px;
+  display:flex;flex-direction:column;gap:2px;
+  border-top:2px solid transparent;
+}
+.chip.cash{border-top-color:var(--blue);}
+.chip.unreal{border-top-color:var(--amber);}
+.chip.real{border-top-color:var(--orange);}
+.chip.div{border-top-color:var(--green);}
+.chip.cnt{border-top-color:var(--purple);}
+.chip .lbl{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;}
+.chip .val{color:var(--text);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;}
+.chip .val.up{color:var(--green);}.chip .val.dn{color:var(--red);}
+.chip .sub{color:var(--faint);font-size:9px;font-variant-numeric:tabular-nums;}
+
+/* ---------- VIEW TABS ---------- */
+.viewtabs{
+  display:flex;padding:0 24px;background:#080808;
+  border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto;
+}
+.viewtab{
+  padding:12px 24px;color:var(--dim);font-size:10px;
+  letter-spacing:2.5px;text-transform:uppercase;cursor:pointer;
+  border-bottom:2px solid transparent;white-space:nowrap;font-weight:500;
+}
+.viewtab.active{color:var(--amber);border-bottom-color:var(--orange);}
+.viewtab:hover{color:var(--text);}
+.viewtab .count{margin-left:8px;color:var(--faint);font-size:9px;}
+
+/* ---------- BODY ---------- */
+.body{flex:1;min-height:0;overflow:auto;background:var(--bg);}
+
+/* Empty state */
+.empty{padding:60px 40px;color:var(--dim);text-align:center;font-size:12px;letter-spacing:1px;}
+.empty .big{color:var(--amber);font-size:18px;letter-spacing:3px;margin-bottom:14px;font-weight:600;}
+.empty .hint{color:var(--muted);font-size:11px;margin-top:18px;line-height:1.7;max-width:520px;margin-left:auto;margin-right:auto;}
+.empty .cta{display:inline-block;margin-top:18px;padding:10px 22px;border:1px solid var(--orange);color:var(--orange);background:transparent;font-size:11px;letter-spacing:2px;cursor:pointer;}
+.empty .cta:hover{background:var(--orange);color:#000;}
+
+/* ---------- HOLDINGS LAYOUT (split) ---------- */
+.holdings-grid{
+  display:grid;grid-template-columns:1fr 320px;gap:1px;
+  background:var(--line);min-height:100%;
+}
+.holdings-left{background:var(--bg);overflow:auto;}
+.holdings-right{background:var(--bg);padding:20px;overflow:auto;}
+@media (max-width: 1100px){
+  .holdings-grid{grid-template-columns:1fr;}
+  .holdings-right{border-top:1px solid var(--line);}
+}
+
+/* Holdings table */
+table.tbl{width:100%;border-collapse:collapse;font-size:11px;}
+.tbl th,.tbl td{padding:10px 14px;border-bottom:1px solid #131313;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.tbl th{
+  position:sticky;top:0;background:#0a0a0a;color:var(--dim);font-weight:500;
+  text-transform:uppercase;font-size:9px;letter-spacing:2px;z-index:1;
+  border-bottom:1px solid var(--line2);padding-top:12px;padding-bottom:12px;
+}
+.tbl td.l,.tbl th.l{text-align:left;}
+.tbl tbody tr{transition:background 0.1s;}
+.tbl tbody tr:hover td{background:#0d0d0d;}
+.tbl .up{color:var(--green);}.tbl .dn{color:var(--red);}.tbl .mu{color:var(--muted);}
+.tbl .sym{color:var(--amber);font-weight:700;letter-spacing:1px;font-size:12px;}
+.tbl .sym.link{cursor:pointer;transition:color 0.1s;}
+.tbl .sym.link:hover{color:var(--orange);text-decoration:underline;text-underline-offset:3px;}
+.tbl .name{color:var(--muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;}
+.alloc-legend .sym.link, .movers .sym.link{cursor:pointer;transition:color 0.1s;}
+.alloc-legend .sym.link:hover, .movers .sym.link:hover{color:var(--orange);text-decoration:underline;text-underline-offset:3px;}
+
+/* Quick-trade row buttons */
+.tbl .acts{display:flex;gap:4px;justify-content:flex-end;}
+.tbl .acts button{
+  padding:3px 9px;font-size:9px;font-family:inherit;letter-spacing:1px;
+  border:1px solid;background:transparent;font-weight:600;
+}
+.tbl .acts .buy{color:var(--green);border-color:rgba(0,214,143,0.35);}
+.tbl .acts .buy:hover{background:rgba(0,214,143,0.18);}
+.tbl .acts .sell{color:var(--red);border-color:rgba(255,59,48,0.35);}
+.tbl .acts .sell:hover{background:rgba(255,59,48,0.18);}
+.tbl .acts .div{color:var(--blue);border-color:rgba(78,161,255,0.35);}
+.tbl .acts .div:hover{background:rgba(78,161,255,0.18);}
+
+/* Weight bar in holdings */
+.wbar{position:relative;height:14px;background:#111;border-radius:2px;overflow:hidden;width:60px;display:inline-block;vertical-align:middle;}
+.wbar .fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--orange),var(--amber));}
+.wpct{display:inline-block;margin-left:8px;color:var(--muted);font-size:10px;vertical-align:middle;min-width:36px;text-align:right;}
+
+/* Allocation panel */
+.alloc-title{
+  color:var(--orange);font-size:10px;letter-spacing:2.5px;text-transform:uppercase;
+  font-weight:700;margin-bottom:14px;
+}
+.alloc-svg-wrap{display:flex;justify-content:center;margin-bottom:18px;}
+.alloc-legend{display:flex;flex-direction:column;gap:6px;margin-top:8px;}
+.alloc-legend .row{
+  display:grid;grid-template-columns:14px 1fr auto auto;gap:8px;
+  align-items:center;font-size:10px;padding:4px 0;
+  border-bottom:1px solid #0e0e0e;
+}
+.alloc-legend .dot{width:10px;height:10px;border-radius:2px;}
+.alloc-legend .sym{color:var(--amber);font-weight:700;letter-spacing:0.5px;}
+.alloc-legend .pct{color:var(--muted);font-variant-numeric:tabular-nums;}
+.alloc-legend .mv{color:var(--dim);font-variant-numeric:tabular-nums;font-size:9px;}
+
+/* Top movers card */
+.movers-title{
+  color:var(--orange);font-size:10px;letter-spacing:2.5px;text-transform:uppercase;
+  font-weight:700;margin:24px 0 10px;
+}
+.movers{display:flex;flex-direction:column;gap:4px;}
+.movers .mrow{
+  display:grid;grid-template-columns:auto 1fr auto;gap:10px;
+  align-items:center;font-size:10px;padding:5px 0;border-bottom:1px solid #0e0e0e;
+}
+.movers .sym{color:var(--amber);font-weight:700;letter-spacing:0.5px;}
+.movers .name{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.movers .pct{font-variant-numeric:tabular-nums;font-weight:600;}
+
+/* ---------- TRADE FORM ---------- */
+.trade-wrap{padding:24px;max-width:880px;margin:0 auto;}
+.trade-title{color:var(--orange);font-size:11px;letter-spacing:3px;text-transform:uppercase;font-weight:700;margin-bottom:18px;}
+
+.act-picker{display:flex;gap:2px;margin-bottom:24px;}
+.act-picker button{
+  flex:1;padding:12px;background:#0a0703;color:var(--dim);
+  border:1px solid var(--line2);font-size:11px;letter-spacing:2px;
+  font-weight:600;cursor:pointer;text-transform:uppercase;
+  transition:all 0.1s;
+}
+.act-picker button:hover{color:var(--text);background:#120a02;}
+.act-picker button.active{background:var(--orange);color:#000;border-color:var(--orange);}
+
+.trade-form{
+  display:grid;grid-template-columns:repeat(2,1fr);gap:18px;
+  background:#0a0703;border:1px solid var(--line2);padding:20px;
+}
+.fld{display:flex;flex-direction:column;gap:6px;}
+.fld .lbl-row{display:flex;justify-content:space-between;align-items:center;}
+.fld label{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;font-weight:500;}
+.fld .helper{color:var(--blue);font-size:9px;cursor:pointer;letter-spacing:0.5px;}
+.fld .helper:hover{color:var(--amber);}
+.fld input,.fld select{
+  background:#000;border:1px solid var(--line2);color:var(--text);
+  padding:9px 11px;outline:none;font-size:12px;
+}
+.fld input:focus,.fld select:focus{border-color:var(--orange);}
+.fld input:disabled{background:#070707;color:var(--faint);}
+.fld input::placeholder{color:var(--faint);}
+
+.mode-toggle{display:flex;gap:2px;margin-bottom:16px;}
+.mode-toggle button{
+  flex:1;padding:7px;background:#0a0703;color:var(--dim);
+  border:1px solid var(--line2);font-size:10px;letter-spacing:1.5px;
+  text-transform:uppercase;cursor:pointer;font-weight:500;
+}
+.mode-toggle button.active{background:#2a1a05;color:var(--amber);border-color:var(--amber);}
+
+.submit-row{display:flex;gap:12px;align-items:center;margin-top:20px;}
+.submit-btn{
+  padding:12px 32px;background:var(--orange);color:#000;border:none;
+  font-size:12px;letter-spacing:3px;font-weight:700;cursor:pointer;
+  text-transform:uppercase;
+}
+.submit-btn:hover{background:var(--amber);}
+.submit-msg{flex:1;font-size:11px;}
+
+.trade-help{
+  margin-top:24px;padding:14px 18px;background:#070504;
+  border-left:2px solid var(--orange);color:var(--muted);
+  font-size:10px;line-height:1.8;
+}
+.trade-help b{color:var(--amber);}
+.trade-help code{background:#1a0e02;color:var(--amber);padding:2px 6px;border-radius:2px;font-size:10px;}
+.trade-help .row{display:flex;gap:10px;margin-top:4px;}
+.trade-help .row .label{color:var(--orange);min-width:80px;font-weight:600;letter-spacing:1px;text-transform:uppercase;font-size:9px;padding-top:2px;}
+
+/* ---------- TRANSACTIONS ---------- */
+.txn-wrap{padding:16px 24px;}
+.txn-filter{display:flex;gap:6px;margin-bottom:14px;align-items:center;flex-wrap:wrap;}
+.txn-filter .label{color:var(--dim);font-size:9px;letter-spacing:2px;text-transform:uppercase;margin-right:6px;}
+.txn-filter button{
+  padding:5px 12px;background:#0a0703;color:var(--dim);
+  border:1px solid var(--line2);font-size:10px;letter-spacing:1.5px;
+  text-transform:uppercase;cursor:pointer;font-weight:500;
+}
+.txn-filter button.active{background:#2a1a05;color:var(--amber);border-color:var(--amber);}
+.txn-filter input{
+  margin-left:auto;background:#000;border:1px solid var(--line2);
+  color:var(--text);padding:5px 10px;outline:none;font-size:11px;width:160px;
+}
+.txn-filter input:focus{border-color:var(--orange);}
+
+.tbl .rmx{
+  color:var(--faint);cursor:pointer;width:28px;text-align:center;
+  font-weight:700;border-radius:2px;
+}
+.tbl .rmx:hover{color:var(--red);background:#180202;}
+
+.type-pill{
+  display:inline-block;padding:2px 8px;font-size:9px;
+  font-weight:700;letter-spacing:1px;border-radius:2px;
+}
+.type-pill.BUY{color:var(--green);background:rgba(0,214,143,0.12);}
+.type-pill.SELL{color:var(--red);background:rgba(255,59,48,0.12);}
+.type-pill.DIV{color:var(--amber);background:rgba(255,176,0,0.12);}
+.type-pill.CASH{color:var(--blue);background:rgba(78,161,255,0.12);}
+.type-pill.SPLIT{color:var(--purple);background:rgba(181,140,255,0.12);}
+.type-pill.FEE{color:var(--faint);background:rgba(255,255,255,0.05);}
+
+/* ---------- RESTART CONFIRMATION MODAL ---------- */
+.modal-backdrop{
+  position:fixed;inset:0;background:rgba(0,0,0,0.82);
+  display:none;align-items:center;justify-content:center;z-index:1000;
+  backdrop-filter:blur(2px);
+}
+.modal-backdrop.show{display:flex;}
+.modal{
+  background:#0a0703;border:1px solid var(--red);max-width:480px;width:90%;
+  padding:28px 32px;font-family:var(--mono);box-shadow:0 0 40px rgba(255,59,48,0.3);
+}
+.modal .m-title{color:var(--red);font-size:13px;letter-spacing:3px;text-transform:uppercase;
+  font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:10px;}
+.modal .m-title .icon{
+  width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--red);color:#000;font-weight:900;border-radius:50%;font-size:14px;
+}
+.modal .m-body{color:var(--muted);font-size:12px;line-height:1.7;margin-bottom:18px;}
+.modal .m-body b{color:var(--amber);}
+.modal .m-warn{
+  margin:14px 0;padding:10px 14px;background:rgba(255,59,48,0.08);
+  border-left:3px solid var(--red);color:var(--red);font-size:11px;
+}
+.modal .m-input-row{margin-top:18px;display:flex;flex-direction:column;gap:6px;}
+.modal .m-input-row label{color:var(--dim);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;}
+.modal .m-input-row input{
+  background:#000;border:1px solid var(--line2);color:var(--text);
+  padding:10px 12px;outline:none;font-size:13px;font-family:var(--mono);
+  letter-spacing:2px;
+}
+.modal .m-input-row input:focus{border-color:var(--red);}
+.modal .m-buttons{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;}
+.modal .m-btn{
+  padding:10px 22px;font-size:11px;letter-spacing:2px;text-transform:uppercase;
+  font-weight:700;cursor:pointer;font-family:var(--mono);border:1px solid;
+}
+.modal .m-btn.cancel{background:transparent;color:var(--muted);border-color:var(--line2);}
+.modal .m-btn.cancel:hover{background:#1a1206;color:var(--text);}
+.modal .m-btn.confirm{
+  background:transparent;color:var(--red);border-color:rgba(255,59,48,0.5);
+}
+.modal .m-btn.confirm:enabled:hover{background:var(--red);color:#000;}
+.modal .m-btn.confirm:disabled{opacity:0.4;cursor:not-allowed;}
+
+/* Toast */
+.toast{
+  position:fixed;bottom:30px;left:50%;transform:translateX(-50%);
+  background:#0a0703;border:1px solid var(--green);
+  color:var(--green);padding:10px 22px;font-size:11px;letter-spacing:1.5px;
+  z-index:999;display:none;
+}
+.toast.show{display:block;}
+.toast.err{border-color:var(--red);color:var(--red);}
+
+/* Footer */
+.foot{
+  padding:8px 24px;color:var(--dim);font-size:9px;text-align:center;
+  letter-spacing:1px;border-top:1px solid var(--line);background:#050505;
+  flex-shrink:0;
+}
+.foot .author{color:var(--amber);font-weight:700;}
+</style>
+</head>
+<body>
+<script>
+/* Terminal_v4 pop-out watchdog. Self-closes this window the moment the main
+   Terminal window is gone. Uses a localStorage heartbeat (synchronous, shared
+   across every same-origin window, works even under strict COOP). Only runs
+   in top-level windows so iframes inside the shell are not affected. */
+(function(){
+  if(window !== window.top) return;
+  var ALIVE_KEY = 'terminal_v4_alive';
+  var startedAt = Date.now();
+  setInterval(function(){
+    try {
+      var raw = localStorage.getItem(ALIVE_KEY);
+      // Grace period on load: don't close during the first 4 s to allow the
+      // main window's heartbeat setInterval to fire at least once.
+      if(Date.now() - startedAt < 4000) return;
+      var beat = raw ? parseInt(raw, 10) : 0;
+      if(!beat || Date.now() - beat > 2500){
+        try { window.close(); } catch(_){}
+      }
+    } catch(_){}
+  }, 500);
+})();
+</script>
+
+
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <span class="h1">PORTFOLIO</span>
+    <span class="sub">paper trading · equities · crypto · cash</span>
+  </div>
+  <div class="actions">
+    <span class="ts" id="ts">—</span>
+    <button class="btn" id="exportBtn" title="Download portfolio.json">↓ EXPORT</button>
+    <button class="btn" id="refreshBtn">↻ REFRESH</button>
+    <button class="btn danger" id="restartBtn" title="Wipe all transactions and start over">⟲ RESTART</button>
+  </div>
+</div>
+
+<!-- HERO -->
+<div class="hero">
+  <div class="hero-main">
+    <div class="hero-lbl">Account Value</div>
+    <div class="hero-val" id="hAcct">—</div>
+    <div class="hero-sub" id="hAcctSub">cash + positions</div>
+  </div>
+  <div class="hero-day">
+    <div class="day-lbl">Day P/L</div>
+    <div class="day-val mu" id="hDay">—</div>
+    <div class="day-pct mu" id="hDayPct">—</div>
+  </div>
+</div>
+
+<!-- CHIP STRIP -->
+<div class="chips" id="chips">
+  <div class="chip cash">
+    <span class="lbl">Cash / Buying Power</span>
+    <span class="val" id="cCash">—</span>
+    <span class="sub" id="cCashSub">—</span>
+  </div>
+  <div class="chip unreal">
+    <span class="lbl">Unrealized P/L</span>
+    <span class="val" id="cUnreal">—</span>
+    <span class="sub" id="cUnrealSub">—</span>
+  </div>
+  <div class="chip real">
+    <span class="lbl">Realized P/L</span>
+    <span class="val" id="cReal">—</span>
+    <span class="sub">closed lots</span>
+  </div>
+  <div class="chip div">
+    <span class="lbl">Dividends</span>
+    <span class="val" id="cDiv">—</span>
+    <span class="sub">since inception</span>
+  </div>
+  <div class="chip cnt">
+    <span class="lbl">Positions · Txns</span>
+    <span class="val" id="cCnt">—</span>
+    <span class="sub">paper portfolio</span>
+  </div>
+</div>
+
+<!-- VIEW TABS -->
+<div class="viewtabs" id="viewtabs">
+  <div class="viewtab active" data-v="holdings">Holdings <span class="count" id="cnt-h"></span></div>
+  <div class="viewtab" data-v="trade">Paper Trade</div>
+  <div class="viewtab" data-v="txns">Transactions <span class="count" id="cnt-t"></span></div>
+</div>
+
+<!-- BODY -->
+<div class="body" id="body"></div>
+
+<!-- FOOTER -->
+<div class="foot">
+  Stored at <code>.terminal_portfolio.json</code> next to the server · everything stays on your machine ·
+  <span class="author">Created by Oscar Zarraga Perez</span>
+</div>
+
+<!-- RESTART CONFIRMATION MODAL -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="m-title"><span class="icon">!</span><span>RESTART PORTFOLIO</span></div>
+    <div class="m-body">
+      This will <b>permanently delete every transaction</b> in your paper portfolio:
+      all cash deposits, buys, sells, dividends, and splits. Your portfolio will
+      reset to <b>$0 cash · $0 positions</b>.
+    </div>
+    <div class="m-warn">⚠ This cannot be undone. Tip: click <b>EXPORT</b> first to download a backup.</div>
+    <div class="m-input-row">
+      <label>Type <b style="color:var(--red);letter-spacing:2px">RESET</b> below to confirm:</label>
+      <input type="text" id="resetConfirm" placeholder="RESET" autocomplete="off"/>
+    </div>
+    <div class="m-buttons">
+      <button class="m-btn cancel" id="modalCancel">Cancel</button>
+      <button class="m-btn confirm" id="modalConfirm" disabled>Yes, delete everything</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+/* ==========================================================================
+   STATE & HELPERS
+   ========================================================================== */
+const STATE = {
+  data: null,
+  view: 'holdings',
+  prefill: null,
+  trade: { type:'BUY', mode:'qty' },
+  txnFilter: 'ALL',
+  txnSearch: '',
+};
+
+const fmt = {
+  $:   v => (v==null||!isFinite(v)) ? '—' : '$' + Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2}),
+  $s:  v => { if(v==null||!isFinite(v)) return '—'; const s = v < 0 ? '−' : ''; return s + '$' + Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2}); },
+  $big:v => { if(v==null||!isFinite(v)) return '—'; const abs=Math.abs(v); if(abs >= 1e9) return '$'+(v/1e9).toFixed(2)+'B'; if(abs >= 1e6) return '$'+(v/1e6).toFixed(2)+'M'; if(abs >= 1e3) return '$'+(v/1e3).toFixed(1)+'K'; return '$'+v.toFixed(0); },
+  pct: v => (v==null||!isFinite(v)) ? '—' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%',
+  qty: v => (v==null||!isFinite(v)) ? '—' : v.toLocaleString(undefined,{maximumFractionDigits:6}),
+};
+const cls = v => v > 0 ? 'up' : v < 0 ? 'dn' : 'mu';
+const today = () => new Date().toISOString().slice(0,10);
+
+// CASH gets its own unique color; every position gets a distinct color from
+// POSITION_COLORS. The two palettes never overlap.
+const CASH_COLOR = '#7dd3fc';   // light sky blue - reserved for cash
+const POSITION_COLORS = [
+  '#ff8c00',  // orange
+  '#ffb000',  // amber
+  '#00d68f',  // green
+  '#b58cff',  // purple
+  '#ff6b9d',  // pink
+  '#ffd700',  // gold
+  '#ff3b30',  // red
+  '#a3e635',  // lime
+  '#4ea1ff',  // blue
+  '#fda4af',  // rose
+  '#22d3ee',  // cyan
+  '#aaaaaa',  // gray (last resort)
+];
+// Kept for backwards-compat with older code paths.
+const COLORS = POSITION_COLORS;
+
+function toast(text, isError){
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.className = 'toast show' + (isError ? ' err' : '');
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => { el.className = 'toast'; }, 2600);
+}
+
+/* ==========================================================================
+   FETCH + PAINT
+   ========================================================================== */
+async function load(opts){
+  opts = opts || {};
+  try{
+    const r = await fetch('/api/portfolio', {cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    STATE.data = await r.json();
+
+    // Client-side price patch: for any position with qty>0 but null price,
+    // hit /api/quote (the same endpoint the Markets watchlist uses - it
+    // succeeds when the portfolio's resolve_prices path missed). Recompute
+    // market_value + P/L so the totals reflect the patched prices.
+    await patchMissingPrices();
+
+    paintHero();
+    paintChips();
+    paintCurrent();
+    document.getElementById('ts').textContent = new Date().toLocaleTimeString('en-US',{hour12:false}) + ' UTC';
+    document.getElementById('cnt-h').textContent = '· ' + (STATE.data.summary.n_positions || 0);
+    document.getElementById('cnt-t').textContent = '· ' + (STATE.data.summary.n_transactions || 0);
+
+    // If positions still have no price after the patch, the whole resolver
+    // chain was cold. Auto-retry ONCE after 4s (skips on the retry itself).
+    const positions = (STATE.data.positions || []).filter(p => (p.qty || 0) > 0);
+    const allMissing = positions.length > 0 && positions.every(p => p.current_price == null);
+    if(allMissing && !opts.isRetry){
+      document.getElementById('ts').textContent += ' · retrying prices...';
+      clearTimeout(window._retryT);
+      window._retryT = setTimeout(() => load({isRetry: true}), 4000);
+    }
+  }catch(e){
+    document.getElementById('body').innerHTML = '<div class="empty"><div class="big">LOAD FAILED</div>' + (e.message||e) + '</div>';
+  }
+}
+
+// Patch missing prices. Two-tier strategy:
+//   1) /api/quote in a single batch for any missing symbol (best for equities).
+//   2) For anything STILL missing, hit /api/chart/<sym> in parallel — that
+//      endpoint has a robust CoinGecko/Binance/Yahoo fallback chain and
+//      works for crypto (BTC-USD, SOL-USD) even when /api/quote returns blank.
+async function patchMissingPrices(){
+  const positions = (STATE.data.positions || []);
+  let missing = positions.filter(p => (p.qty || 0) > 0 && p.current_price == null);
+  if(!missing.length) return;
+
+  const applyPatch = (p, px, name, dayChg, prevClose) => {
+    if(px == null || !isFinite(px)) return false;
+    p.current_price = px;
+    if(name && !p.name) p.name = name;
+    p.market_value = p.qty * px;
+    if(dayChg != null){
+      p.day_pl = p.qty * dayChg;
+      if(prevClose) p.day_pct = (dayChg / prevClose) * 100;
+    }
+    if(p.cost_basis != null){
+      p.unrealized_pl = p.market_value - p.cost_basis;
+      p.unrealized_pct = p.cost_basis ? (p.unrealized_pl / p.cost_basis) * 100 : null;
+    }
+    return true;
+  };
+
+  // Tier 1: batched /api/quote (Yahoo v8) - great for equities.
+  try{
+    const syms = [...new Set(missing.map(p => p.symbol))];
+    const r = await fetch('/api/quote?symbols=' + encodeURIComponent(syms.join(',')), {cache:'no-store'});
+    if(r.ok){
+      const j = await r.json();
+      const quotes = ((j || {}).quoteResponse || {}).result || [];
+      const byS = Object.fromEntries(quotes.map(q => [String(q.symbol || '').toUpperCase(), q]));
+      for(const p of missing){
+        const q = byS[String(p.symbol).toUpperCase()];
+        if(!q) continue;
+        applyPatch(p, q.regularMarketPrice,
+                   q.longName || q.shortName,
+                   q.regularMarketChange,
+                   q.regularMarketPreviousClose);
+      }
+    }
+  }catch(e){ console.warn('[patchMissingPrices tier1]', e); }
+
+  // Tier 2: for anything still missing (typically crypto), hit /api/chart per
+  // symbol. Chart endpoint runs the full CoinGecko -> Binance -> Yahoo fallback.
+  missing = missing.filter(p => p.current_price == null);
+  if(missing.length){
+    await Promise.all(missing.map(async p => {
+      try{
+        const r = await fetch('/api/chart/' + encodeURIComponent(p.symbol) + '?range=5d&interval=1d', {cache:'no-store'});
+        if(!r.ok) return;
+        const j = await r.json();
+        const res = j && j.chart && j.chart.result && j.chart.result[0];
+        if(!res) return;
+        const closes = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
+        const validCloses = closes.filter(v => v != null && isFinite(v));
+        if(!validCloses.length) return;
+        const px = validCloses[validCloses.length - 1];
+        const prevPx = validCloses.length > 1 ? validCloses[validCloses.length - 2] : null;
+        const dayChg = (prevPx != null) ? (px - prevPx) : null;
+        const meta = res.meta || {};
+        applyPatch(p, px,
+                   meta.longName || meta.shortName || meta.symbol,
+                   dayChg, prevPx);
+      }catch(e){ console.warn('[patchMissingPrices tier2 ' + p.symbol + ']', e); }
+    }));
+  }
+
+  // Recompute portfolio-level totals so hero + chips reflect all patches.
+  const anyPatched = positions.some(p => (p.qty || 0) > 0 && p.current_price != null && (p.market_value || 0) > 0);
+  if(anyPatched){
+    const s = STATE.data.summary || {};
+    const mvTotal = positions.filter(p => p.qty > 0).reduce((a,p) => a + (p.market_value || 0), 0);
+    const dayTotal = positions.filter(p => p.qty > 0).reduce((a,p) => a + (p.day_pl || 0), 0);
+    const unrealTotal = positions.filter(p => p.qty > 0).reduce((a,p) => a + (p.unrealized_pl || 0), 0);
+    s.total_value = mvTotal;
+    s.total_day_pl = dayTotal;
+    s.total_unrealized_pl = unrealTotal;
+    const costBasis = s.total_cost_basis || 0;
+    if(costBasis) s.total_unrealized_pct = (unrealTotal / costBasis) * 100;
+    if(mvTotal - dayTotal) s.total_day_pct = (dayTotal / (mvTotal - dayTotal)) * 100;
+    s.total_account_value = mvTotal + (s.cash_balance || 0);
+  }
+}
+
+function paintHero(){
+  const s = STATE.data.summary || {};
+  document.getElementById('hAcct').textContent = fmt.$(s.total_account_value);
+  document.getElementById('hAcctSub').textContent =
+      `cash ${fmt.$s(s.cash_balance)} + positions ${fmt.$(s.total_value)}`;
+
+  const dv = document.getElementById('hDay');
+  const dp = document.getElementById('hDayPct');
+  dv.textContent = fmt.$s(s.total_day_pl);
+  dp.textContent = fmt.pct(s.total_day_pct);
+  dv.className = 'day-val ' + cls(s.total_day_pl);
+  dp.className = 'day-pct ' + cls(s.total_day_pct);
+}
+
+function paintChips(){
+  const s = STATE.data.summary || {};
+  const set = (id, text, klass) => {
+    const el = document.getElementById(id); if(!el) return;
+    el.textContent = text;
+    if(klass != null){ el.className = 'val ' + klass; }
+  };
+  set('cCash', fmt.$s(s.cash_balance), cls(s.cash_balance));
+  document.getElementById('cCashSub').textContent = s.cash_balance < 0 ? 'overdrawn (paper)' : 'available to trade';
+
+  set('cUnreal', fmt.$s(s.total_unrealized_pl), cls(s.total_unrealized_pl));
+  document.getElementById('cUnrealSub').textContent = fmt.pct(s.total_unrealized_pct);
+
+  set('cReal', fmt.$s(s.total_realized_pl), cls(s.total_realized_pl));
+  set('cDiv',  fmt.$s(s.total_dividends),   cls(s.total_dividends));
+  set('cCnt',  (s.n_positions || 0) + ' · ' + (s.n_transactions || 0), 'val');
+}
+
+/* ==========================================================================
+   VIEW SWITCHING
+   ========================================================================== */
+document.getElementById('viewtabs').addEventListener('click', e => {
+  const t = e.target.closest('.viewtab'); if(!t) return;
+  document.querySelectorAll('.viewtab').forEach(x => x.classList.toggle('active', x === t));
+  STATE.view = t.dataset.v;
+  paintCurrent();
+});
+
+function paintCurrent(){
+  const body = document.getElementById('body');
+  if(!STATE.data) return;
+  if(STATE.view === 'holdings'){ body.innerHTML = renderHoldings(STATE.data); wireHoldings(); }
+  if(STATE.view === 'trade')   { body.innerHTML = renderTrade(STATE.data);    wireTrade(); }
+  if(STATE.view === 'txns')    { body.innerHTML = renderTxns(STATE.data);     wireTxns(); }
+}
+
+/* ==========================================================================
+   HOLDINGS VIEW
+   ========================================================================== */
+function renderHoldings(d){
+  const positions = (d.positions || []).filter(p => (p.qty || 0) > 0);
+  if(!positions.length){
+    return `<div class="empty">
+      <div class="big">PAPER PORTFOLIO — START HERE</div>
+      <div>No positions yet. Click the button below to deposit cash and buy your first position.</div>
+      <div class="hint">No account setup, no broker, any amount. Examples:<br/>
+        <b>CASH</b> +$10,000 → deposit paper money &nbsp;·&nbsp;
+        <b>BUY</b> AAPL 100 @ $185 &nbsp;·&nbsp;
+        <b>BUY</b> BTC-USD by $1,000<br/>
+        Everything is saved locally at <code>.terminal_portfolio.json</code> and never leaves your machine.
+      </div>
+      <button class="cta" onclick="goToTrade()">→ OPEN PAPER TRADE</button>
+    </div>`;
+  }
+
+  const totalMv = positions.reduce((a,p) => a + (p.market_value || 0), 0);
+  positions.sort((a,b) => (b.market_value||0) - (a.market_value||0));
+
+  const rows = positions.map((p, i) => {
+    const w = totalMv ? (p.market_value / totalMv * 100) : 0;
+    return `<tr data-sym="${p.symbol}">
+      <td class="l sym link" data-open="${p.symbol}" title="Open ${p.symbol} in Markets">${p.symbol}</td>
+      <td class="l name">${p.name || ''}</td>
+      <td>${fmt.qty(p.qty)}</td>
+      <td>${fmt.$(p.avg_cost)}</td>
+      <td>${fmt.$(p.current_price)}</td>
+      <td>${fmt.$(p.market_value)}</td>
+      <td class="${cls(p.day_pl)}">${fmt.$s(p.day_pl)} <span style="opacity:0.7">${fmt.pct(p.day_pct)}</span></td>
+      <td class="${cls(p.unrealized_pl)}">${fmt.$s(p.unrealized_pl)} <span style="opacity:0.7">${fmt.pct(p.unrealized_pct)}</span></td>
+      <td><span class="wbar"><span class="fill" style="width:${Math.min(100,w).toFixed(1)}%"></span></span><span class="wpct">${w.toFixed(1)}%</span></td>
+      <td><div class="acts">
+        <button class="buy"  data-act="BUY"  data-sym="${p.symbol}">+ BUY</button>
+        <button class="sell" data-act="SELL" data-sym="${p.symbol}">− SELL</button>
+        <button class="div"  data-act="DIV"  data-sym="${p.symbol}" title="Record dividend">+ DIV</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="holdings-grid">
+    <div class="holdings-left">
+      <table class="tbl">
+        <thead><tr>
+          <th class="l">SYM</th><th class="l">NAME</th>
+          <th>QTY</th><th>AVG COST</th><th>PRICE</th><th>MKT VALUE</th>
+          <th>DAY</th><th>UNREALIZED</th>
+          <th class="l">WEIGHT</th>
+          <th>QUICK TRADE</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <div class="holdings-right">
+      <div class="alloc-title">▮ Allocation</div>
+      <div class="alloc-svg-wrap">${renderDonut(positions, totalMv, d.summary)}</div>
+      <div class="alloc-legend">${renderLegend(positions, totalMv, d.summary)}</div>
+
+      <div class="movers-title">▮ Top Day Movers</div>
+      <div class="movers">${renderMovers(positions)}</div>
+    </div>
+  </div>`;
+}
+
+// Build the allocation slice list: positions PLUS a synthetic "Cash" entry
+// at the front when cash is positive, so the donut + legend reflect the full
+// account (cash + invested), not just the invested half.
+function _allocationSlices(positions, summary){
+  const cash = (summary && summary.cash_balance) || 0;
+  // Include every position with qty > 0 so a holding without a current price
+  // (e.g. BAC when the price resolver couldn't fetch it) still shows up in
+  // the legend. Zero-value slices contribute a 0-degree arc so they're
+  // invisible in the donut but present in the legend for visibility.
+  const slices = positions
+      .filter(p => (p.qty || 0) > 0)
+      .map((p, i) => ({
+        symbol: p.symbol, name: p.name, value: (p.market_value || 0),
+        color: POSITION_COLORS[i % POSITION_COLORS.length],
+        isCash: false,
+        priceMissing: !(p.current_price != null && p.market_value > 0),
+      }));
+  if(cash > 0){
+    slices.unshift({
+      symbol: 'CASH', name: 'Cash / Buying Power',
+      value: cash, color: CASH_COLOR, isCash: true,
+    });
+  }
+  return slices;
+}
+
+function renderDonut(positions, totalMv, summary){
+  const slices = _allocationSlices(positions, summary);
+  const total = slices.reduce((s, x) => s + x.value, 0);
+  if(!total) return '';
+  const cx = 110, cy = 110, r = 78, sw = 22;
+  let angle = -Math.PI / 2;
+  let segs = '';
+  slices.forEach(s => {
+    const frac = s.value / total;
+    if(frac <= 0) return;
+    const a2 = angle + frac * 2 * Math.PI;
+    const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(a2),    y2 = cy + r * Math.sin(a2);
+    const large = frac > 0.5 ? 1 : 0;
+    // s.color is always a real hex now (CASH_COLOR / POSITION_COLORS entries).
+    segs += `<path d="M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}"
+                   fill="none" stroke="${s.color}" stroke-width="${sw}" />`;
+    angle = a2;
+  });
+  return `<svg viewBox="0 0 220 220" width="200" height="200">
+    ${segs}
+    <text x="110" y="106" text-anchor="middle" fill="#fff" font-size="18" font-weight="700" font-family="JetBrains Mono">${fmt.$big(total)}</text>
+    <text x="110" y="124" text-anchor="middle" fill="#b8b8b8" font-size="9" letter-spacing="2" font-family="JetBrains Mono">ACCOUNT VALUE</text>
+  </svg>`;
+}
+
+function renderLegend(positions, totalMv, summary){
+  const slices = _allocationSlices(positions, summary);
+  const total = slices.reduce((s, x) => s + x.value, 0);
+  if(!slices.length) return '';
+  return slices.map(s => {
+    const frac = total ? (s.value / total) : 0;
+    const symHtml = s.isCash
+      ? `<span class="sym" style="color:${CASH_COLOR}">CASH</span>`
+      : `<span class="sym link" data-open="${s.symbol}" title="Open ${s.symbol} in Markets">${s.symbol}</span>`;
+    // For positions with qty > 0 but no live price, show "no price" instead
+    // of a $0 that looks like a bug.
+    const mv = s.priceMissing
+      ? '<span class="mv" style="color:var(--faint);font-style:italic">no price</span>'
+      : `<span class="mv">${fmt.$big(s.value)}</span>`;
+    return `<div class="row">
+      <span class="dot" style="background:${s.color}"></span>
+      ${symHtml}
+      ${mv}
+      <span class="pct">${(frac*100).toFixed(1)}%</span>
+    </div>`;
+  }).join('');
+}
+
+function renderMovers(positions){
+  const moved = positions.filter(p => p.day_pct != null && isFinite(p.day_pct));
+  if(!moved.length) return '<div style="color:var(--faint);font-size:10px">No price moves yet.</div>';
+  moved.sort((a,b) => Math.abs(b.day_pct) - Math.abs(a.day_pct));
+  return moved.slice(0, 6).map(p => `
+    <div class="mrow">
+      <span class="sym link" data-open="${p.symbol}" title="Open ${p.symbol} in Markets">${p.symbol}</span>
+      <span class="name">${p.name || ''}</span>
+      <span class="pct ${cls(p.day_pct)}">${fmt.pct(p.day_pct)}</span>
+    </div>`).join('');
+}
+
+function wireHoldings(){
+  document.querySelectorAll('.acts button').forEach(b => {
+    b.addEventListener('click', () => {
+      STATE.prefill = { type: b.dataset.act, symbol: b.dataset.sym };
+      goToTrade();
+    });
+  });
+  // Click a ticker anywhere on Holdings (table, legend, movers) -> jump to Markets.
+  document.querySelectorAll('[data-open]').forEach(el => {
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      openInMarkets(el.dataset.open);
+    });
+  });
+}
+
+function openInMarkets(symbol){
+  if(!symbol) return;
+  try{
+    window.parent.postMessage({
+      type:   'unified-terminal:focus-tab',
+      tabId:  'markets',
+      symbol: symbol,
+    }, '*');
+  }catch(_){}
+}
+
+function goToTrade(){
+  STATE.view = 'trade';
+  document.querySelectorAll('.viewtab').forEach(t =>
+    t.classList.toggle('active', t.dataset.v === 'trade'));
+  paintCurrent();
+}
+
+/* ==========================================================================
+   PAPER TRADE VIEW
+   ========================================================================== */
+function renderTrade(d){
+  const ACTIONS = ['BUY','SELL','CASH','DIV','SPLIT'];
+  const pre = STATE.prefill || {};
+  if(pre.type) STATE.trade.type = pre.type;
+  const typ = STATE.trade.type;
+  const sym = pre.symbol || '';
+
+  return `<div class="trade-wrap">
+    <div class="trade-title">▮ Paper Trade — record a transaction</div>
+
+    <div class="act-picker" id="actPicker">
+      ${ACTIONS.map(a => `<button data-act="${a}" class="${a===typ?'active':''}">${a}</button>`).join('')}
+    </div>
+
+    <div class="mode-toggle" id="modeToggle" style="${(typ==='BUY'||typ==='SELL')?'':'display:none'}">
+      <button data-mode="qty"    class="${STATE.trade.mode==='qty'?'active':''}">By Quantity (shares / coins)</button>
+      <button data-mode="dollar" class="${STATE.trade.mode==='dollar'?'active':''}">By $ Amount (buy-by-dollar)</button>
+    </div>
+
+    <div class="trade-form" id="tradeForm">
+      ${tradeFields(typ, sym)}
+    </div>
+
+    <div class="submit-row">
+      <button class="submit-btn" id="addBtn">+ Record ${typ}</button>
+      <div class="submit-msg" id="addmsg"></div>
+    </div>
+
+    <div class="trade-help">
+      <div class="row"><span class="label">Cash</span>     <span>$ Amount <code>+10000</code> → deposit. Use <code>-500</code> to withdraw. Symbol not needed.</span></div>
+      <div class="row"><span class="label">Buy equity</span><span>AAPL · 100 shares · $185 &nbsp;·or·&nbsp; AAPL · By $ Amount <code>5000</code> + <b>[ use market ]</b>.</span></div>
+      <div class="row"><span class="label">Buy crypto</span><span>BTC-USD · By $ Amount <code>1000</code> + <b>[ use market ]</b> → auto-fills fractional qty.</span></div>
+      <div class="row"><span class="label">Sell</span>     <span>AAPL · 50 · $245 → FIFO from oldest lots, realizes the gain, credits cash.</span></div>
+      <div class="row"><span class="label">Dividend</span> <span>AAPL · $ Amount <code>37.50</code> → credit to cash.</span></div>
+      <div class="row"><span class="label">Split</span>    <span>NVDA · Ratio <code>10</code> → 10-for-1 split. Scales every open lot.</span></div>
+    </div>
+  </div>`;
+}
+
+function tradeFields(typ, sym){
+  const isCash  = typ === 'CASH';
+  const isDiv   = typ === 'DIV';
+  const isSplit = typ === 'SPLIT';
+  const isBuy   = typ === 'BUY' || typ === 'SELL';
+  const mode    = STATE.trade.mode;
+
+  return `
+    <div class="fld" style="${isCash?'opacity:0.4':''}">
+      <div class="lbl-row"><label>Symbol</label><span class="helper">${isCash ? '(not needed for CASH)' : 'equity or crypto'}</span></div>
+      <input id="add_symbol" placeholder="AAPL, BTC-USD, ETH-USD" maxlength="16" style="text-transform:uppercase" value="${sym}" ${isCash?'disabled':''}/>
+    </div>
+
+    <div class="fld">
+      <div class="lbl-row"><label>Date</label><span class="helper">today by default</span></div>
+      <input id="add_date" type="date" value="${today()}" required/>
+    </div>
+
+    ${isSplit ? `
+    <div class="fld" style="grid-column:1/-1">
+      <div class="lbl-row"><label>Split ratio</label><span class="helper">e.g. 10 for 10-for-1</span></div>
+      <input id="add_qty" type="number" step="any" placeholder="10"/>
+    </div>
+    ` : (isCash || isDiv) ? `
+    <div class="fld" style="grid-column:1/-1">
+      <div class="lbl-row"><label>${isCash ? 'Cash $ Amount' : 'Dividend $ Amount'}</label>
+        <span class="helper">${isCash ? '+deposit / -withdraw' : 'paid into cash'}</span></div>
+      <input id="add_amount" type="number" step="any" placeholder="${isCash ? '+10000 or -500' : '37.50'}"/>
+    </div>
+    ` : mode === 'dollar' ? `
+    <div class="fld">
+      <div class="lbl-row"><label>$ Amount to ${typ.toLowerCase()}</label><span class="helper">dollars to invest</span></div>
+      <input id="add_amount" type="number" step="any" placeholder="1000"/>
+    </div>
+    <div class="fld">
+      <div class="lbl-row"><label>Price ($)</label><span class="helper" id="useMktPx">[ use market ]</span></div>
+      <input id="add_price" type="number" step="any" min="0" placeholder="185.42"/>
+    </div>
+    <div class="fld" style="grid-column:1/-1">
+      <div class="lbl-row"><label>Computed quantity</label><span class="helper" id="useDollar">[ compute from $ ÷ price ]</span></div>
+      <input id="add_qty" type="number" step="any" placeholder="(computed)" readonly style="background:#070707"/>
+    </div>
+    ` : `
+    <div class="fld">
+      <div class="lbl-row"><label>Quantity</label><span class="helper">shares / coins (fractional OK)</span></div>
+      <input id="add_qty" type="number" step="any" placeholder="100 or 0.05"/>
+    </div>
+    <div class="fld">
+      <div class="lbl-row"><label>Price ($)</label><span class="helper" id="useMktPx">[ use market ]</span></div>
+      <input id="add_price" type="number" step="any" min="0" placeholder="185.42"/>
+    </div>
+    `}
+
+    ${isBuy ? `
+    <div class="fld" style="grid-column:1/-1">
+      <div class="lbl-row"><label>Fees ($)</label><span class="helper">optional</span></div>
+      <input id="add_fees" type="number" step="any" min="0" placeholder="0"/>
+    </div>
+    ` : ''}
+  `;
+}
+
+function wireTrade(){
+  const $ = id => document.getElementById(id);
+
+  document.getElementById('actPicker').addEventListener('click', e => {
+    const b = e.target.closest('button'); if(!b) return;
+    STATE.trade.type = b.dataset.act;
+    STATE.prefill = STATE.prefill || {};
+    STATE.prefill.type = b.dataset.act;
+    paintCurrent();
+  });
+
+  const mt = document.getElementById('modeToggle');
+  if(mt) mt.addEventListener('click', e => {
+    const b = e.target.closest('button'); if(!b) return;
+    STATE.trade.mode = b.dataset.mode;
+    paintCurrent();
+  });
+
+  const ump = $('useMktPx');
+  if(ump) ump.addEventListener('click', async () => {
+    const sym = ($('add_symbol').value || '').toUpperCase().trim();
+    if(!sym){ alert('Type a symbol first.'); return; }
+    const orig = ump.textContent;
+    ump.textContent = '[ loading... ]';
+    try{
+      const r = await fetch('/api/quote?symbols=' + encodeURIComponent(sym), {cache:'no-store'});
+      const j = await r.json();
+      const q = j && j.quoteResponse && j.quoteResponse.result && j.quoteResponse.result[0];
+      const px = q && q.regularMarketPrice;
+      if(px){
+        $('add_price').value = px < 1 ? px.toFixed(6) : px.toFixed(2);
+        ump.textContent = '[ ✓ $' + (px < 1 ? px.toFixed(4) : px.toFixed(2)) + ' ]';
+        ump.style.color = 'var(--green)';
+        if(STATE.trade.mode === 'dollar'){
+          const amt = parseFloat($('add_amount').value);
+          if(amt > 0){ $('add_qty').value = (amt / px).toFixed(px < 1 ? 8 : 4); }
+        }
+        setTimeout(() => { ump.textContent = orig; ump.style.color = ''; }, 1800);
+      } else {
+        ump.textContent = '[ no price ]';
+        setTimeout(() => { ump.textContent = orig; }, 1800);
+      }
+    }catch(e){
+      ump.textContent = '[ error ]';
+      setTimeout(() => { ump.textContent = orig; }, 1800);
+    }
+  });
+
+  const ud = $('useDollar');
+  if(ud) ud.addEventListener('click', () => {
+    const px = parseFloat($('add_price').value);
+    const amt = parseFloat($('add_amount').value);
+    if(!(px > 0) || !(amt > 0)){
+      alert('Need both Price and $ Amount. Tip: click [ use market ] first.');
+      return;
+    }
+    $('add_qty').value = (amt / px).toFixed(px < 1 ? 8 : 4);
+    ud.textContent = '[ ✓ ' + $('add_qty').value + ' ]';
+    ud.style.color = 'var(--green)';
+    setTimeout(() => { ud.textContent = '[ compute from $ ÷ price ]'; ud.style.color = ''; }, 1800);
+  });
+
+  $('addBtn').addEventListener('click', submitTrade);
+}
+
+async function submitTrade(){
+  const $ = id => document.getElementById(id);
+  const typ = STATE.trade.type;
+  const txn = {
+    type: typ,
+    symbol: ($('add_symbol') ? $('add_symbol').value : '').toUpperCase().trim(),
+    date: $('add_date').value,
+  };
+  const fees = $('add_fees') ? parseFloat($('add_fees').value) : NaN;
+  if(isFinite(fees) && fees) txn.fees = fees;
+
+  if(typ === 'BUY' || typ === 'SELL'){
+    let qty = parseFloat($('add_qty').value);
+    const px = parseFloat($('add_price').value);
+    const amt = $('add_amount') ? parseFloat($('add_amount').value) : NaN;
+    if(!(qty > 0) && amt > 0 && px > 0) qty = amt / px;
+    txn.qty = qty;
+    txn.price = px;
+  } else if(typ === 'DIV' || typ === 'CASH'){
+    txn.amount = parseFloat($('add_amount').value);
+  } else if(typ === 'SPLIT'){
+    txn.ratio = parseFloat($('add_qty').value);
+  }
+
+  const msg = $('addmsg');
+  msg.innerHTML = '<span style="color:var(--amber)">Saving...</span>';
+  try{
+    const r = await fetch('/api/portfolio/transactions', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(txn),
+    });
+    const j = await r.json();
+    if(j.ok && j.added.length){
+      msg.innerHTML = `<span style="color:var(--green)">✓ Recorded (${j.added.join(', ')})</span>`;
+      STATE.prefill = null;
+      await load();
+      ['add_symbol','add_qty','add_price','add_amount','add_fees'].forEach(id => {
+        const el = $(id); if(el) el.value = '';
+      });
+      const sym = $('add_symbol'); if(sym) sym.focus();
+    } else {
+      msg.innerHTML = '<span style="color:var(--red)">✗ ' + ((j.errors||[])[0]?.error || j.error || 'failed') + '</span>';
+    }
+  }catch(e){
+    msg.innerHTML = '<span style="color:var(--red)">✗ ' + (e.message||e) + '</span>';
+  }
+}
+
+/* ==========================================================================
+   TRANSACTIONS VIEW
+   ========================================================================== */
+function renderTxns(d){
+  const allTxns = (d.transactions || []).slice().sort((a,b) => (b.date||'').localeCompare(a.date||''));
+  if(!allTxns.length){
+    return '<div class="empty"><div class="big">NO TRANSACTIONS YET</div><div>Use <b>Paper Trade</b> above to record your first transaction.</div></div>';
+  }
+  const FILTERS = ['ALL','BUY','SELL','DIV','CASH','SPLIT'];
+  const counts = FILTERS.reduce((m, f) => { m[f] = f==='ALL' ? allTxns.length : allTxns.filter(t => t.type === f).length; return m; }, {});
+
+  const search = (STATE.txnSearch || '').toUpperCase();
+  const filtered = allTxns.filter(t => {
+    if(STATE.txnFilter !== 'ALL' && t.type !== STATE.txnFilter) return false;
+    if(search && !(t.symbol || '').toUpperCase().includes(search)) return false;
+    return true;
+  });
+
+  const rows = filtered.map(t => {
+    const value = (t.type === 'BUY' || t.type === 'SELL')
+        ? fmt.$((t.qty||0) * (t.price||0))
+        : (t.type === 'DIV' || t.type === 'CASH') ? fmt.$s(t.amount)
+        : '—';
+    const sym = (t.type === 'CASH') ? '<span class="mu">— cash —</span>' : (t.symbol || '');
+    return `<tr>
+      <td class="l mu">${t.date || ''}</td>
+      <td class="l"><span class="type-pill ${t.type}">${t.type}</span></td>
+      <td class="l sym">${sym}</td>
+      <td>${t.qty != null && t.type !== 'CASH' ? fmt.qty(t.qty) : (t.ratio ? t.ratio + 'x' : '—')}</td>
+      <td>${t.price != null && t.type !== 'CASH' ? fmt.$(t.price) : '—'}</td>
+      <td>${value}</td>
+      <td>${t.fees != null && t.fees !== 0 ? fmt.$(t.fees) : '—'}</td>
+      <td class="l mu" style="font-size:10px">${t.id || ''}</td>
+      <td class="rmx" data-rm="${t.id}" title="Delete">×</td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="txn-wrap">
+    <div class="txn-filter" id="txnFilter">
+      <span class="label">Filter:</span>
+      ${FILTERS.map(f => `<button data-f="${f}" class="${STATE.txnFilter===f?'active':''}">${f} <span style="opacity:0.5;margin-left:4px">${counts[f]}</span></button>`).join('')}
+      <input type="text" id="txnSearch" placeholder="Search symbol..." value="${search}"/>
+    </div>
+
+    <table class="tbl">
+      <thead><tr>
+        <th class="l">DATE</th><th class="l">TYPE</th><th class="l">SYM</th>
+        <th>QTY</th><th>PRICE</th><th>VALUE</th><th>FEES</th>
+        <th class="l">ID</th><th></th>
+      </tr></thead>
+      <tbody>${rows || '<tr><td colspan="9" style="padding:24px;text-align:center;color:var(--dim)">No transactions match the filter.</td></tr>'}</tbody>
+    </table>
+  </div>`;
+}
+
+function wireTxns(){
+  const fl = document.getElementById('txnFilter');
+  if(fl) fl.addEventListener('click', e => {
+    const b = e.target.closest('button'); if(!b) return;
+    STATE.txnFilter = b.dataset.f;
+    paintCurrent();
+  });
+  const sch = document.getElementById('txnSearch');
+  if(sch){
+    sch.addEventListener('input', e => { STATE.txnSearch = e.target.value; paintCurrent(); setTimeout(() => document.getElementById('txnSearch').focus(), 0); });
+  }
+  document.querySelectorAll('.rmx').forEach(el => {
+    el.addEventListener('click', async () => {
+      const rm = el.dataset.rm;
+      if(!confirm('Delete transaction ' + rm + '?')) return;
+      try{
+        const r = await fetch('/api/portfolio/transactions/' + encodeURIComponent(rm), {method:'DELETE'});
+        const j = await r.json();
+        if(j.ok) await load();
+      }catch(e){ alert('Delete failed: ' + (e.message||e)); }
+    });
+  });
+}
+
+/* ==========================================================================
+   RESTART (with confirmation modal)
+   ========================================================================== */
+const modalBackdrop = document.getElementById('modalBackdrop');
+const resetInput    = document.getElementById('resetConfirm');
+const confirmBtn    = document.getElementById('modalConfirm');
+
+function openRestartModal(){
+  resetInput.value = '';
+  confirmBtn.disabled = true;
+  modalBackdrop.classList.add('show');
+  setTimeout(() => resetInput.focus(), 50);
+}
+function closeRestartModal(){
+  modalBackdrop.classList.remove('show');
+}
+
+document.getElementById('restartBtn').addEventListener('click', openRestartModal);
+document.getElementById('modalCancel').addEventListener('click', closeRestartModal);
+
+resetInput.addEventListener('input', () => {
+  confirmBtn.disabled = resetInput.value.trim() !== 'RESET';
+});
+
+modalBackdrop.addEventListener('click', e => {
+  if(e.target === modalBackdrop) closeRestartModal();
+});
+
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && modalBackdrop.classList.contains('show')) closeRestartModal();
+  if(e.key === 'Enter'  && modalBackdrop.classList.contains('show') && !confirmBtn.disabled) confirmBtn.click();
+});
+
+confirmBtn.addEventListener('click', async () => {
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = 'Resetting...';
+  try{
+    const r = await fetch('/api/portfolio', {method:'DELETE'});
+    const j = await r.json();
+    if(j.ok){
+      closeRestartModal();
+      toast('Portfolio reset - ' + (j.removed || 0) + ' transactions deleted');
+      STATE.view = 'holdings';
+      document.querySelectorAll('.viewtab').forEach(t =>
+        t.classList.toggle('active', t.dataset.v === 'holdings'));
+      await load();
+    } else {
+      toast('Reset failed: ' + (j.error || 'unknown error'), true);
+    }
+  }catch(e){
+    toast('Reset failed: ' + (e.message || e), true);
+  }finally{
+    confirmBtn.textContent = 'Yes, delete everything';
+  }
+});
+
+/* ==========================================================================
+   TOPBAR ACTIONS
+   ========================================================================== */
+document.getElementById('refreshBtn').addEventListener('click', () => load());
+document.getElementById('exportBtn').addEventListener('click', async () => {
+  try{
+    const r = await fetch('/api/portfolio/export');
+    const j = await r.json();
+    const blob = new Blob([JSON.stringify(j, null, 2)], {type: 'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'portfolio_' + today() + '.json';
+    a.click();
+  }catch(e){ alert('Export failed: ' + (e.message||e)); }
+});
+
+// Initial load + slow 5-minute auto-refresh.
+load();
+setInterval(() => load(), 5 * 60 * 1000);
+</script>
+</body>
+</html>

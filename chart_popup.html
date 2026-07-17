@@ -1,0 +1,368 @@
+<!doctype html>
+<!--
+  Chart Pop-out - Markets Terminal v3
+  Standalone chart window. URL params: ?sym=AAPL&range=1y&interval=1d
+  Just the ticker + chart. No tabs, no sidebar. Fills the whole window.
+  Created by Oscar Zarraga Perez - MIT License
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title id="title">Chart</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#000; --line:#1d1d1d; --line2:#2a1a05;
+  --text:#fff; --muted:#e8e8e8; --dim:#b8b8b8; --faint:#555;
+  --orange:#ff8c00; --amber:#ffb000; --green:#00d68f; --red:#ff3b30; --blue:#4ea1ff; --purple:#b58cff;
+  --mono:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100vh;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;overflow:hidden;}
+body{display:flex;flex-direction:column;}
+
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;background:linear-gradient(180deg,#1a0e02,#0a0703);border-bottom:1px solid var(--line2);flex-shrink:0;gap:14px;}
+.hdr .brand{display:flex;align-items:center;gap:14px;}
+.hdr .dot{width:8px;height:8px;background:var(--orange);border-radius:1px;box-shadow:0 0 8px var(--orange);}
+.hdr .sym{color:var(--orange);font-weight:700;letter-spacing:2.5px;font-size:14px;}
+.hdr .name{color:var(--muted);font-size:11px;letter-spacing:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px;}
+.hdr .px{color:var(--text);font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto;}
+.hdr .chg{font-size:11px;font-variant-numeric:tabular-nums;}
+.hdr .chg.up{color:var(--green);}.hdr .chg.dn{color:var(--red);}
+
+.toolbar{display:flex;align-items:center;gap:8px;padding:6px 16px;border-bottom:1px solid var(--line);background:#080703;flex-shrink:0;flex-wrap:wrap;}
+.toolbar .lbl{color:var(--dim);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;margin-right:4px;}
+.toolbar .grp{display:flex;gap:1px;}
+.toolbar .grp .btn{padding:3px 8px;border:1px solid var(--line2);color:var(--dim);background:transparent;font-size:10px;letter-spacing:1px;cursor:pointer;font-family:inherit;text-transform:uppercase;}
+.toolbar .grp .btn.active{background:#120a02;color:var(--amber);border-color:var(--amber);}
+.toolbar .grp .btn:hover{color:var(--text);}
+
+.host{flex:1;min-height:0;position:relative;background:#000;}
+.host .loading{color:var(--dim);font-size:11px;padding:14px;letter-spacing:1px;}
+.host .err{color:var(--red);font-size:11px;padding:14px;letter-spacing:1px;line-height:1.6;}
+
+.legend{position:absolute;top:6px;left:14px;display:flex;gap:14px;font-size:10px;letter-spacing:1px;font-family:monospace;background:rgba(0,0,0,0.6);padding:2px 8px;}
+.badge{position:absolute;top:6px;right:80px;font-size:10px;font-family:monospace;color:#e8e8e8;background:rgba(0,0,0,0.6);padding:2px 8px;letter-spacing:1px;}
+.src-cap{position:absolute;bottom:6px;left:14px;font-size:9px;font-family:monospace;color:#666;letter-spacing:1px;background:rgba(0,0,0,0.6);padding:2px 8px;}
+</style>
+</head>
+<body>
+<script>
+/* Terminal_v4 pop-out watchdog. Self-closes this window the moment the main
+   Terminal window is gone. Uses a localStorage heartbeat (synchronous, shared
+   across every same-origin window, works even under strict COOP). Only runs
+   in top-level windows so iframes inside the shell are not affected. */
+(function(){
+  if(window !== window.top) return;
+  var ALIVE_KEY = 'terminal_v4_alive';
+  var startedAt = Date.now();
+  setInterval(function(){
+    try {
+      var raw = localStorage.getItem(ALIVE_KEY);
+      // Grace period on load: don't close during the first 4 s to allow the
+      // main window's heartbeat setInterval to fire at least once.
+      if(Date.now() - startedAt < 4000) return;
+      var beat = raw ? parseInt(raw, 10) : 0;
+      if(!beat || Date.now() - beat > 2500){
+        try { window.close(); } catch(_){}
+      }
+    } catch(_){}
+  }, 500);
+})();
+</script>
+
+
+
+<div class="hdr">
+  <div class="brand">
+    <span class="dot"></span>
+    <span class="sym" id="hSym">—</span>
+    <span class="name" id="hName">—</span>
+  </div>
+  <span class="px" id="hPx">—</span>
+  <span class="chg" id="hChg">—</span>
+</div>
+
+<div class="toolbar">
+  <span class="lbl">Range</span>
+  <div class="grp" id="rangePicker">
+    <button class="btn" data-r="5d"  data-i="15m">5D</button>
+    <button class="btn" data-r="1mo" data-i="1d" >1M</button>
+    <button class="btn" data-r="3mo" data-i="1d" >3M</button>
+    <button class="btn" data-r="6mo" data-i="1d" >6M</button>
+    <button class="btn active" data-r="1y" data-i="1d">1Y</button>
+    <button class="btn" data-r="5y"  data-i="1wk">5Y</button>
+    <button class="btn" data-r="10y" data-i="1wk">10Y</button>
+  </div>
+  <span class="lbl" style="margin-left:14px">SMA</span>
+  <div class="grp" id="smaPicker">
+    <button class="btn active" data-n="20">20</button>
+    <button class="btn active" data-n="50">50</button>
+    <button class="btn active" data-n="200">200</button>
+  </div>
+  <span class="lbl" style="margin-left:14px">Type</span>
+  <div class="grp" id="typePicker">
+    <button class="btn active" data-t="candle">CDL</button>
+    <button class="btn"        data-t="line">LN</button>
+  </div>
+  <span class="lbl" style="margin-left:14px">Y-Axis</span>
+  <div class="grp" id="modePicker">
+    <button class="btn active" data-m="$">$</button>
+    <button class="btn"        data-m="%">%</button>
+  </div>
+</div>
+
+<div class="host" id="host">
+  <div class="loading">Loading chart&hellip;</div>
+</div>
+
+<script>
+const STATE = {
+  sym: '',
+  range: '1y',
+  interval: '1d',
+  overlays: { sma20: true, sma50: true, sma200: true },
+  mode: '$',
+  type: (localStorage.getItem('pop_chart_type') || 'candle'),
+};
+
+function _readParams(){
+  const q = new URLSearchParams(location.search);
+  STATE.sym = (q.get('sym') || 'AAPL').toUpperCase();
+  STATE.range = q.get('range') || '1y';
+  STATE.interval = q.get('interval') || '1d';
+  document.getElementById('hSym').textContent = STATE.sym;
+  document.getElementById('title').textContent = STATE.sym + ' - Chart';
+  // Sync range picker button state
+  document.querySelectorAll('#rangePicker .btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.r === STATE.range);
+  });
+}
+
+async function loadChart(){
+  const host = document.getElementById('host');
+  host.innerHTML = '<div class="loading">Loading chart&hellip;</div>';
+  try{
+    const r = await fetch('/api/chart/' + encodeURIComponent(STATE.sym) +
+                          '?range=' + STATE.range + '&interval=' + STATE.interval,
+                          {cache: 'no-store'});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const res = j && j.chart && j.chart.result && j.chart.result[0];
+    if(!res) throw new Error('no data');
+    const meta = res.meta || {};
+    document.getElementById('hName').textContent = meta.longName || meta.shortName || '';
+    const ts = res.timestamp || [];
+    const q = (res.indicators && res.indicators.quote && res.indicators.quote[0]) || {};
+    let bars = [];
+    for(let i = 0; i < ts.length; i++){
+      const o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i], v = q.volume?.[i];
+      if(o == null || h == null || l == null || c == null) continue;
+      bars.push({ t: ts[i], o, h, l, c, v: v || 0 });
+    }
+    // 5Y trim
+    if(STATE.range === '5y' && bars.length){
+      const cutoff = Math.floor(Date.now() / 1000) - 5 * 365 * 86400;
+      const trimmed = bars.filter(b => b.t >= cutoff);
+      if(trimmed.length) bars = trimmed;
+    }
+    if(!bars.length){ host.innerHTML = '<div class="err">No bars in response.</div>'; return; }
+
+    const first = bars[0].c, last = bars[bars.length - 1].c;
+    const chgPct = ((last - first) / first) * 100;
+    document.getElementById('hPx').textContent = '$' + last.toLocaleString(undefined, {maximumFractionDigits: 2});
+    const chgEl = document.getElementById('hChg');
+    chgEl.textContent = (chgPct >= 0 ? '+' : '') + chgPct.toFixed(2) + '% (' + STATE.range.toUpperCase() + ')';
+    chgEl.className = 'chg ' + (chgPct >= 0 ? 'up' : 'dn');
+
+    drawChart(host, bars, meta);
+  }catch(e){
+    host.innerHTML = '<div class="err">Chart failed: ' + (e.message || e) + '</div>';
+  }
+}
+
+function _sma(values, period){
+  const out = new Array(values.length).fill(null);
+  let sum = 0, count = 0;
+  for(let i = 0; i < values.length; i++){
+    const v = values[i];
+    if(v == null){ continue; }
+    sum += v; count++;
+    if(count > period){ sum -= values[i - period]; }
+    if(count >= period){ out[i] = sum / period; }
+  }
+  return out;
+}
+function _fmtPx(v){
+  if(v == null || !isFinite(v)) return '—';
+  if(STATE.mode === '%') return (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+  if(Math.abs(v) >= 1000) return v.toLocaleString(undefined, {maximumFractionDigits: 2});
+  if(Math.abs(v) >= 1)    return v.toFixed(2);
+  return v.toFixed(4);
+}
+
+function drawChart(host, bars, meta){
+  const W = host.clientWidth || 900;
+  const H = host.clientHeight || 500;
+  const PAD_L = 8, PAD_R = 70, PAD_T = 16, PAD_B = 28;
+  const PRICE_H = (H - PAD_T - PAD_B) * 0.74;
+  const VOL_H   = (H - PAD_T - PAD_B) * 0.20;
+  const VOL_Y0  = PAD_T + PRICE_H + 8;
+
+  // % mode transform
+  if(STATE.mode === '%'){
+    const base = bars[0].c;
+    if(base){
+      bars = bars.map(b => ({
+        t: b.t,
+        o: (b.o / base - 1) * 100,
+        h: (b.h / base - 1) * 100,
+        l: (b.l / base - 1) * 100,
+        c: (b.c / base - 1) * 100,
+        v: b.v,
+      }));
+    }
+  }
+
+  const minPx = Math.min(...bars.map(b => b.l));
+  const maxPx = Math.max(...bars.map(b => b.h));
+  const padPx = (maxPx - minPx) * 0.05 || 1;
+  const yPx = p => PAD_T + PRICE_H * (1 - (p - (minPx - padPx)) / ((maxPx + padPx) - (minPx - padPx)));
+  const x = i => PAD_L + (i + 0.5) * ((W - PAD_L - PAD_R) / bars.length);
+  const maxVol = Math.max(...bars.map(b => b.v)) || 1;
+  const yVol = v => VOL_Y0 + VOL_H * (1 - v / maxVol);
+  const bw = Math.max(1, ((W - PAD_L - PAD_R) / bars.length) * 0.7);
+
+  const closes = bars.map(b => b.c);
+  const sma20  = STATE.overlays.sma20  ? _sma(closes, 20)  : null;
+  const sma50  = STATE.overlays.sma50  ? _sma(closes, 50)  : null;
+  const sma200 = STATE.overlays.sma200 ? _sma(closes, 200) : null;
+
+  // Volume bars are drawn regardless of chart type.
+  const volSvg = bars.map((b, i) => {
+    const xi = x(i);
+    const up = b.c >= b.o;
+    const col = up ? '#00d68f' : '#ff3b30';
+    return `<rect x="${xi - bw/2}" y="${yVol(b.v)}" width="${bw}" height="${VOL_Y0 + VOL_H - yVol(b.v)}" fill="${col}" opacity="0.45"/>`;
+  }).join('');
+
+  let priceSvg = '';
+  if(STATE.type === 'line'){
+    const firstC = bars[0].c, lastC = bars[bars.length - 1].c;
+    const lineCol = lastC >= firstC ? '#00d68f' : '#ff3b30';
+    const dPath = bars.map((b, i) => (i === 0 ? 'M ' : 'L ') + x(i).toFixed(1) + ' ' + yPx(b.c).toFixed(1)).join(' ');
+    const areaBottom = PAD_T + PRICE_H;
+    const area = dPath + ` L ${x(bars.length - 1).toFixed(1)} ${areaBottom} L ${x(0).toFixed(1)} ${areaBottom} Z`;
+    priceSvg = `<path d="${area}" fill="${lineCol}" opacity="0.10"/>
+                <path d="${dPath}" fill="none" stroke="${lineCol}" stroke-width="1.6"/>`;
+  } else {
+    priceSvg = bars.map((b, i) => {
+      const xi = x(i);
+      const up = b.c >= b.o;
+      const col = up ? '#00d68f' : '#ff3b30';
+      const yo = yPx(b.o), yc = yPx(b.c);
+      const yh = yPx(b.h), yl = yPx(b.l);
+      const top = Math.min(yo, yc), botH = Math.max(1, Math.abs(yc - yo));
+      return `<line x1="${xi}" y1="${yh}" x2="${xi}" y2="${yl}" stroke="${col}" stroke-width="1"/>
+              <rect x="${xi - bw/2}" y="${top}" width="${bw}" height="${botH}" fill="${col}" stroke="${col}"/>`;
+    }).join('');
+  }
+  const candleSvg = priceSvg + volSvg;
+
+  const linePath = (arr, color) => {
+    if(!arr) return '';
+    const d = arr.map((v, i) => v == null ? '' : `${i === 0 || arr[i-1] == null ? 'M' : 'L'} ${x(i)} ${yPx(v)}`).join(' ');
+    return `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.4" opacity="0.95"/>`;
+  };
+
+  const yLabels = [];
+  for(let k = 0; k <= 4; k++){
+    const v = (minPx - padPx) + ((maxPx + padPx) - (minPx - padPx)) * (k / 4);
+    const yv = yPx(v);
+    yLabels.push(`<line x1="${PAD_L}" y1="${yv}" x2="${W - PAD_R}" y2="${yv}" stroke="#1d1d1d"/>
+                   <text x="${W - PAD_R + 6}" y="${yv + 3}" fill="#b8b8b8" font-size="10" font-family="monospace">${_fmtPx(v)}</text>`);
+  }
+
+  const N_TICKS = 6;
+  const xLabels = [];
+  for(let k = 0; k <= N_TICKS; k++){
+    const i = Math.floor((bars.length - 1) * (k / N_TICKS));
+    const d = new Date(bars[i].t * 1000);
+    const lbl = STATE.range === '5d'
+      ? d.toLocaleDateString('en-US', {month:'short', day:'numeric'}) + ' ' + String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')
+      : (STATE.range === '5y' || STATE.range === '10y')
+        ? d.getFullYear().toString()
+        : d.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'2-digit'});
+    xLabels.push(`<line x1="${x(i)}" y1="${PAD_T + PRICE_H + VOL_H + 8}" x2="${x(i)}" y2="${PAD_T + PRICE_H + VOL_H + 12}" stroke="#3a3a3a"/>
+                   <text x="${x(i)}" y="${PAD_T + PRICE_H + VOL_H + 22}" fill="#b8b8b8" font-size="10" font-family="monospace" text-anchor="middle">${lbl}</text>`);
+  }
+
+  const volChrome = `<line x1="${PAD_L}" y1="${VOL_Y0}" x2="${W - PAD_R}" y2="${VOL_Y0}" stroke="#1d1d1d"/>
+                     <text x="${PAD_L + 4}" y="${VOL_Y0 - 4}" fill="#666" font-size="9" font-family="monospace" letter-spacing="1">VOLUME</text>`;
+
+  host.innerHTML = `
+    <svg id="chart_svg" width="${W}" height="${H}" style="display:block">
+      <rect x="0" y="0" width="${W}" height="${H}" fill="#000"/>
+      ${yLabels.join('')}
+      ${candleSvg}
+      ${linePath(sma20,  '#ffb000')}
+      ${linePath(sma50,  '#4ea1ff')}
+      ${linePath(sma200, '#b58cff')}
+      ${volChrome}
+      ${xLabels.join('')}
+    </svg>`;
+
+  // SMA legend overlay
+  const legend = [];
+  if(STATE.overlays.sma20)  legend.push('<span style="color:#ffb000">SMA20</span>');
+  if(STATE.overlays.sma50)  legend.push('<span style="color:#4ea1ff">SMA50</span>');
+  if(STATE.overlays.sma200) legend.push('<span style="color:#b58cff">SMA200</span>');
+  if(legend.length){
+    const lg = document.createElement('div');
+    lg.className = 'legend';
+    lg.innerHTML = legend.join(' ');
+    host.appendChild(lg);
+  }
+}
+
+// Wire pickers
+document.getElementById('rangePicker').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  STATE.range = b.dataset.r;
+  STATE.interval = b.dataset.i;
+  document.querySelectorAll('#rangePicker .btn').forEach(x => x.classList.toggle('active', x === b));
+  loadChart();
+});
+document.getElementById('smaPicker').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  const key = 'sma' + b.dataset.n;
+  STATE.overlays[key] = !STATE.overlays[key];
+  b.classList.toggle('active', STATE.overlays[key]);
+  loadChart();
+});
+document.getElementById('modePicker').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  STATE.mode = b.dataset.m;
+  document.querySelectorAll('#modePicker .btn').forEach(x => x.classList.toggle('active', x === b));
+  loadChart();
+});
+document.getElementById('typePicker').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  STATE.type = b.dataset.t;
+  try { localStorage.setItem('pop_chart_type', STATE.type); } catch(_){}
+  document.querySelectorAll('#typePicker .btn').forEach(x => x.classList.toggle('active', x === b));
+  loadChart();
+});
+
+// Sync type-picker to persisted state on load.
+document.querySelectorAll('#typePicker .btn').forEach(b => b.classList.toggle('active', b.dataset.t === STATE.type));
+
+_readParams();
+loadChart();
+// Redraw on resize (debounced)
+let _rt;
+window.addEventListener('resize', () => { clearTimeout(_rt); _rt = setTimeout(loadChart, 200); });
+</script>
+</body>
+</html>

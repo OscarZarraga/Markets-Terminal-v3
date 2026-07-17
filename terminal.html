@@ -1,0 +1,593 @@
+<!doctype html>
+<!--
+  Markets Terminal — shell with Bloomberg-style tabs.
+  Every click on a SEC filing, press release, news article, etc. opens a
+  new tab INSIDE this terminal. Nothing escapes to Chrome.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#000; --panel:#0b0b0b; --line:#1d1d1d; --text:#ffffff;
+  --muted:#e8e8e8; --dim:#b8b8b8; --orange:#ff8c00; --amber:#ffb000;
+  --green:#00d68f; --red:#ff3b30; --blue:#4ea1ff;
+  --mono:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100vh;width:100vw;background:#000;color:var(--text);font-family:var(--mono);font-size:12px;overflow:hidden;}
+.shell{display:grid;grid-template-rows:30px 1fr;height:100vh;width:100vw;}
+
+/* ---------- top tab bar ---------- */
+.tabs{display:flex;align-items:stretch;background:linear-gradient(180deg,#1a1206,#0a0703);border-bottom:1px solid #2a1a05;overflow-x:auto;overflow-y:hidden;}
+.tabs::-webkit-scrollbar{height:4px;}
+.tabs::-webkit-scrollbar-thumb{background:#333;}
+.tab{display:flex;align-items:center;gap:6px;padding:0 10px;color:var(--muted);border-right:1px solid var(--line);cursor:pointer;font-size:11px;letter-spacing:1px;text-transform:uppercase;white-space:nowrap;max-width:240px;flex-shrink:0;user-select:none;}
+.tab .ttl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tab .x{color:var(--dim);width:14px;text-align:center;border-radius:2px;}
+.tab .x:hover{background:#3a1a05;color:#fff;}
+.tab.active{color:var(--amber);background:#120a02;box-shadow:inset 0 -2px 0 var(--orange);}
+.tab:hover{color:var(--text);}
+.tab .pin{color:var(--orange);font-size:9px;}
+.tab.system .ttl{color:var(--orange);font-weight:600;}
+.tabs-spacer{flex:1;}
+.tabs-brand{display:flex;align-items:center;gap:6px;padding:0 12px;color:var(--orange);font-weight:700;letter-spacing:2px;border-right:1px solid #2a1a05;font-size:12px;}
+.tabs-brand .dot{display:inline-block;width:8px;height:8px;background:var(--orange);box-shadow:0 0 8px var(--orange);}
+.tabs-actions{display:flex;align-items:center;padding:0 8px;gap:6px;color:var(--muted);font-size:10px;}
+.tabs-actions .new{color:var(--amber);cursor:pointer;padding:2px 8px;border:1px solid #2a1a05;}
+.tabs-actions .new:hover{background:#1a1206;color:var(--orange);}
+
+/* ---------- iframe stack ---------- */
+.stack{position:relative;background:#000;}
+.stack > iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:#000;}
+.stack > iframe.active{display:block;}
+
+/* loading shim */
+.loading-shim{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.7);color:var(--orange);z-index:5;font-size:11px;letter-spacing:2px;}
+.loading-shim.show{display:flex;}
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="tabs" id="tabs">
+    <div class="tabs-brand"><span class="dot"></span>TERMINAL</div>
+    <!-- system tabs are prepended here at boot -->
+    <div class="tabs-spacer"></div>
+    <div class="tabs-actions">
+      <span class="new" id="newGo" title="Go to URL (Ctrl/Cmd+L)">+ GO URL</span>
+      <span class="new" id="popOut" title="Pop the active tab into a new window (drag to another monitor)">&#10696; POP OUT</span>
+    </div>
+  </div>
+
+  <div class="stack" id="stack">
+    <!-- iframes inserted dynamically -->
+    <div class="loading-shim" id="shim">LOADING…</div>
+  </div>
+
+</div>
+
+<script>
+/*  ===========================================================
+    Markets Terminal — tab manager
+    -----------------------------------------------------------
+    System tabs:
+       markets   →  /markets.html       (Reuse-Pack UI)
+       bitcoin   →  /bitcoin.html       (Bitcoin Intelligence)
+
+    Dynamic tabs:
+       Any child page can postMessage:
+         { type:'unified-terminal:open-tab', url, title }
+       and we open a new tab proxied through /api/proxy?url=...
+    =========================================================== */
+
+const SYSTEM_TABS = [
+  { id:'markets',   title:'Markets',         src:'/markets.html',   pinned:true },
+  { id:'portfolio', title:'Portfolio',       src:'/portfolio.html', pinned:true },
+  { id:'macro',     title:'Macro',           src:'/macro.html',     pinned:true },
+  { id:'charts',    title:'Charts',          src:'/charts.html',    pinned:true },
+  { id:'compare',   title:'Compare',         src:'/compare.html',   pinned:true },
+  { id:'planning',  title:'Planning',        src:'/planning.html',  pinned:true },
+  { id:'ai',        title:'AI',              src:'/ai.html',        pinned:true },
+  { id:'calendar',  title:'Watchlist Feed',  src:'/calendar.html',  pinned:true },
+  { id:'policy',    title:'Policy Watch',    src:'/policy.html',    pinned:true },
+];
+
+
+
+const state = { tabs: [], active: null };
+
+const tabsEl  = document.getElementById('tabs');
+const stackEl = document.getElementById('stack');
+const shimEl  = document.getElementById('shim');
+const brandEl = tabsEl.querySelector('.tabs-brand');
+const spacerEl= tabsEl.querySelector('.tabs-spacer');
+
+function _uid(){ return 't'+Math.random().toString(36).slice(2,9); }
+
+function createTab({ title, src, pinned=false, system=false }){
+  const id = _uid();
+  // tab chip
+  const chip = document.createElement('div');
+  chip.className = 'tab' + (system?' system':'');
+  chip.dataset.id = id;
+  chip.innerHTML = (pinned?'<span class="pin">•</span>':'')
+    + '<span class="ttl"></span>'
+    + (pinned?'':'<span class="x" title="close">×</span>');
+  chip.querySelector('.ttl').textContent = title;
+  chip.addEventListener('click', (e)=>{
+    if(e.target.classList.contains('x')){
+      e.stopPropagation();
+      closeTab(id);
+    } else {
+      activateTab(id);
+    }
+  });
+  tabsEl.insertBefore(chip, spacerEl);
+
+  // iframe
+  const f = document.createElement('iframe');
+  f.dataset.id = id;
+  f.src = src;
+  f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');
+  // allow-same-origin only safe for our own pages; for proxied content we
+  // still keep allow-same-origin because the server already rewrote it.
+  stackEl.appendChild(f);
+
+  state.tabs.push({ id, title, src, pinned, system, chip, frame:f });
+  activateTab(id);
+  return id;
+}
+
+function activateTab(id){
+  state.active = id;
+  for(const t of state.tabs){
+    const on = t.id === id;
+    t.chip.classList.toggle('active', on);
+    t.frame.classList.toggle('active', on);
+  }
+}
+
+function closeTab(id){
+  const idx = state.tabs.findIndex(t=>t.id===id);
+  if(idx < 0) return;
+  const t = state.tabs[idx];
+  if(t.pinned) return;
+  t.chip.remove();
+  t.frame.remove();
+  state.tabs.splice(idx,1);
+  if(state.active === id){
+    const next = state.tabs[Math.max(0,idx-1)] || state.tabs[0];
+    if(next) activateTab(next.id);
+  }
+}
+
+function renameTab(id, title){
+  const t = state.tabs.find(t=>t.id===id);
+  if(!t) return;
+  t.title = title;
+  t.chip.querySelector('.ttl').textContent = title;
+  t.chip.title = title;
+}
+
+function findTabBySrc(src){
+  return state.tabs.find(t => t.src === src);
+}
+
+/* ---- URLs that won't render inside a sandboxed iframe ---- */
+function _mustEscapeIframe(url){
+  // Google's article URL serves its "Redirect Notice — invalid web
+  // address" interstitial whenever it sees the request coming from a
+  // non-interactive context (our server-side proxy). No cookies or
+  // headers fix it - the only reliable path is to pop a real browser
+  // tab so the redirect resolves naturally.
+  try{
+    const u = new URL(url, location.href);
+    const h = (u.hostname || '').toLowerCase();
+    if(h === 'news.google.com' || h.endsWith('.news.google.com')) return true;
+    if(h === 'google.com' && u.pathname.startsWith('/url')) return true;
+  }catch(_){}
+  return false;
+}
+
+/* ---- open an arbitrary URL in a NEW tab via the proxy ---- */
+function openExternalUrl(url, title){
+  if(!url) return;
+  if(_mustEscapeIframe(url)){
+    try{ window.open(url, '_blank', 'noopener,noreferrer'); }catch(_){}
+    return;
+  }
+  // de-dupe: if a tab with the same source already exists, just focus it.
+  const proxied = '/api/proxy?url=' + encodeURIComponent(url);
+  const existing = findTabBySrc(proxied);
+  if(existing){ activateTab(existing.id); return existing.id; }
+  // shorten title if needed
+  let t = (title||'').trim();
+  if(!t){
+    try{ t = new URL(url).hostname.replace(/^www\./,''); }catch(_){ t = url; }
+  }
+  if(t.length > 32) t = t.slice(0,30) + '…';
+  return createTab({ title: t, src: proxied });
+}
+
+/* ---- listen for child-frame requests ---- */
+window.addEventListener('message', (e)=>{
+  // ---- POP OUT chart into a standalone window ----
+  const _dpop = e.data;
+  if(_dpop && _dpop.type === 'terminal:popout' && _dpop.url){
+    _openPopout({url:_dpop.url, w:_dpop.w, h:_dpop.h, left:_dpop.left, top:_dpop.top});
+    _persistOpenPops();
+    return;
+  }
+
+  const d = e.data;
+  if(!d || typeof d !== 'object') return;
+  if(d.type === 'unified-terminal:open-tab' && d.url){
+    openExternalUrl(d.url, d.title);
+  } else if(d.type === 'unified-terminal:focus-tab' && d.tabId){
+    const t = state.tabs.find(t => t.src && t.src.indexOf('/'+d.tabId+'.html') >= 0);
+    if(t){
+      activateTab(t.id);
+      // If a symbol was requested, ask the child page to load it.
+      if(d.symbol){
+        try{ t.frame.contentWindow.postMessage(
+          {type:'unified-terminal:load-symbol', symbol:d.symbol}, '*'); }catch(_){ }
+        // Also stash in URL hash so a reload preserves it.
+        try{ t.frame.src = t.src + '#' + d.symbol; }catch(_){ }
+      }
+    }
+  }
+});
+
+/* ==========================================================================
+   POP-OUT SESSION PERSISTENCE
+   Remembers every open pop-out (URL, size, position on screen) in localStorage
+   so on the next launch the terminal reopens them exactly where the user left
+   them. Polls each window every 5 s to catch drags/resizes the browser doesn't
+   fire events for, and cleans up entries whose windows the user closed.
+   ========================================================================== */
+const _POP_KEY = 'terminal_session_popouts';
+const _openPops = new Map();   // key = internal id, val = { win, entry }
+let   _nextPopId = 1;
+let   _isShuttingDown = false; // true while _closeAllPopouts is closing children
+
+function _readPopSession(){
+  try { return JSON.parse(localStorage.getItem(_POP_KEY) || '[]'); } catch(_) { return []; }
+}
+function _persistOpenPops(){
+  const arr = [];
+  for(const rec of _openPops.values()){
+    if(rec.win && !rec.win.closed) arr.push({ ...rec.entry });
+  }
+  try { localStorage.setItem(_POP_KEY, JSON.stringify(arr)); } catch(_){}
+}
+
+function _openPopout(entry){
+  const w    = entry.w    || 1200;
+  const h    = entry.h    || 780;
+  const left = (entry.left != null) ? entry.left : Math.max(0, (screen.availWidth  - w) / 2);
+  const top  = (entry.top  != null) ? entry.top  : Math.max(0, (screen.availHeight - h) / 2);
+  const id   = _nextPopId++;
+  const name = 'popout_' + id;
+  const win  = window.open(entry.url, name,
+    'width=' + w + ',height=' + h + ',left=' + left + ',top=' + top +
+    ',toolbar=no,menubar=no,location=no,status=no');
+  if(!win) return null;
+  _openPops.set(id, { win, entry: { url: entry.url, w, h, left, top } });
+  try { win.focus(); } catch(_){}
+  _injectPopoutWatchdog(win);
+
+  // Instant close-detection: when the user closes this pop-out via its own X,
+  // drop it from _openPops and re-persist so next launch won't reopen it.
+  // Guarded by _isShuttingDown: if the MAIN window is closing all pop-outs, we
+  // must NOT mutate the persisted list — it was already snapshotted at the
+  // top of _closeAllPopouts, and each child window's unload firing during
+  // that shutdown would otherwise wipe the saved list one entry at a time.
+  const attachClose = () => {
+    try {
+      win.addEventListener('unload', () => {
+        if(_isShuttingDown) return;
+        _openPops.delete(id);
+        _persistOpenPops();
+      });
+    } catch(_){}
+  };
+  try {
+    if(win.document && win.document.readyState === 'complete') attachClose();
+    else win.addEventListener('load', attachClose);
+  } catch(_){}
+
+  return id;
+}
+
+/* Bulletproof heartbeat via localStorage. This is guaranteed to work in every
+   modern browser: localStorage is synchronous and shared across every
+   same-origin window (main + popouts), regardless of COOP, noopener, or
+   BroadcastChannel quirks. Main writes a timestamp every 500ms; popouts poll
+   it and self-close if the value is stale or missing.
+
+   The paired listener code is baked into every pop-out HTML file (chart_popup,
+   markets, portfolio, macro, charts, planning, ai, calendar, policy).  */
+const ALIVE_KEY = 'terminal_v4_alive';
+function _pulse(){ try { localStorage.setItem(ALIVE_KEY, String(Date.now())); } catch(_){} }
+function _bye(){ try { localStorage.removeItem(ALIVE_KEY); } catch(_){} }
+_pulse();
+setInterval(_pulse, 500);
+window.addEventListener('beforeunload', _bye);
+window.addEventListener('pagehide',     _bye);
+window.addEventListener('unload',       _bye);
+
+function _injectPopoutWatchdog(_win){ /* no-op: watchdog is now baked into each HTML */ }
+
+// Poll: capture geometry drift, drop closed windows, persist. 1 s interval
+// so user-closed pop-outs disappear from the persisted list within a beat.
+setInterval(() => {
+  let changed = false;
+  for(const [id, rec] of _openPops){
+    if(!rec.win || rec.win.closed){ _openPops.delete(id); changed = true; continue; }
+    try{
+      const nw = rec.win.outerWidth  || rec.entry.w;
+      const nh = rec.win.outerHeight || rec.entry.h;
+      const nl = (rec.win.screenX != null) ? rec.win.screenX : rec.entry.left;
+      const nt = (rec.win.screenY != null) ? rec.win.screenY : rec.entry.top;
+      if(nw !== rec.entry.w || nh !== rec.entry.h || nl !== rec.entry.left || nt !== rec.entry.top){
+        rec.entry.w = nw; rec.entry.h = nh; rec.entry.left = nl; rec.entry.top = nt;
+        changed = true;
+      }
+    }catch(_){}
+  }
+  if(changed) _persistOpenPops();
+}, 1000);
+
+// On main-window close: capture geometry one last time, save, then close
+// every open pop-out so nothing is left orphaned on the user's desktop.
+// Saved state is used to restore them next launch.
+function _closeAllPopouts(){
+  // Only snapshot when we actually have live pop-outs. If the browser blocked
+  // this session's auto-restore (so _openPops was never populated) or the
+  // user closed them all manually, we must NOT overwrite the saved list with
+  // [] — otherwise there's nothing to restore on next launch.
+  if(_openPops.size > 0){
+    _persistOpenPops();
+  }
+  _isShuttingDown = true;   // block unload listeners on the children from mutating the persisted list
+  for(const rec of _openPops.values()){
+    try { if(rec.win && !rec.win.closed) rec.win.close(); } catch(_){}
+  }
+  _openPops.clear();
+}
+window.addEventListener('beforeunload', _closeAllPopouts);
+window.addEventListener('pagehide',     _closeAllPopouts);   // Safari + iOS fallback
+
+// Chrome caps window.open at ~1 per user gesture, so a single banner click
+// only opens one pop-out. We solve that by rendering a list of buttons — one
+// per saved pop-out — so every open is its own click-gesture. Buttons remove
+// themselves after successful open; when the list is empty, the banner
+// auto-closes. Also offers a "RESTORE ALL" button that attempts them all in
+// one gesture (works if the user has allowed popups for localhost).
+
+// Build a short, human-readable label from a saved pop-out URL.
+function _labelForUrl(url){
+  try {
+    const u = new URL(url, location.origin);
+    const page = (u.pathname.replace(/^\//, '').replace(/\.html$/, '') || 'popout').toUpperCase();
+    const sym = u.searchParams.get('sym');
+    return sym ? (page + ' · ' + sym.toUpperCase()) : page;
+  } catch(_){
+    return url;
+  }
+}
+
+function _isAlreadyOpen(url){
+  for(const rec of _openPops.values()){
+    if(rec.entry.url === url && rec.win && !rec.win.closed) return true;
+  }
+  return false;
+}
+
+function _showRestoreBanner(remainingCountUnused){
+  const prior = document.getElementById('_popRestoreBanner');
+  if(prior) prior.remove();
+
+  const pending = _readPopSession().filter(e => !_isAlreadyOpen(e.url));
+  if(!pending.length) return;
+
+  const b = document.createElement('div');
+  b.id = '_popRestoreBanner';
+  b.style.cssText =
+    'position:fixed;bottom:24px;right:24px;background:#1a0e02;' +
+    'border:2px solid #ff8c00;color:#fff;padding:14px 18px;padding-right:34px;' +
+    'font-family:JetBrains Mono,monospace;font-size:12px;letter-spacing:1px;' +
+    'z-index:99999;box-shadow:0 8px 24px rgba(0,0,0,0.8),' +
+    '0 0 24px rgba(255,140,0,0.35);min-width:280px;max-width:360px;';
+
+  const btnList = pending.map((entry, i) => {
+    const lbl = _labelForUrl(entry.url).replace(/</g,'&lt;');
+    return '<button data-i="' + i + '" style="display:block;width:100%;' +
+      'text-align:left;padding:6px 10px;margin-top:6px;background:#0a0703;' +
+      'border:1px solid #2a1a05;color:#ffb000;font-family:inherit;font-size:11px;' +
+      'letter-spacing:1.5px;cursor:pointer;text-transform:uppercase">' +
+      '&#9654; ' + lbl + '</button>';
+  }).join('');
+
+  b.innerHTML =
+    '<div style="color:#ffb000;font-weight:700;letter-spacing:2px;margin-bottom:6px">' +
+      '&#9888; SESSION RESTORE</div>' +
+    '<div style="color:#e8e8e8;font-size:11px;line-height:1.5;margin-bottom:8px">' +
+      '<b>' + pending.length + '</b> saved pop-out' + (pending.length !== 1 ? 's' : '') +
+      ' from your last session. Click each button below to reopen it — Chrome ' +
+      'only permits <b>one pop-up per click</b>.</div>' +
+    btnList +
+    '<div style="color:#888;font-size:10px;margin-top:10px;line-height:1.5;' +
+      'padding-top:8px;border-top:1px solid #2a1a05">' +
+      '<b style="color:#ffb000">One-time fix:</b> paste <b>chrome://settings/content/popups</b> ' +
+      'into your address bar, add <b>http://localhost:8787</b> to the Allowed list. ' +
+      'After that, every future launch restores all pop-outs automatically with zero clicks.</div>' +
+    '<span id="_popBannerX" title="Dismiss (keeps saved list intact)" ' +
+      'style="position:absolute;top:6px;right:10px;color:#888;font-size:18px;' +
+      'cursor:pointer;line-height:1;padding:2px 8px">&times;</span>';
+
+  document.body.appendChild(b);
+
+  // Handle dismiss X.
+  b.querySelector('#_popBannerX').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    b.remove();
+  });
+
+  // Handle individual pop-out buttons — one gesture per click, guaranteed open.
+  b.querySelectorAll('button[data-i]').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const i = parseInt(btn.dataset.i, 10);
+      const entry = pending[i];
+      if(!entry) return;
+      if(_openPopout(entry)){
+        btn.remove();
+        _persistOpenPops();
+        if(!b.querySelectorAll('button[data-i]').length){
+          setTimeout(() => { try{ b.remove(); }catch(_){} }, 200);
+        }
+      } else {
+        btn.style.borderColor = '#ff3b30';
+        btn.style.color = '#ff3b30';
+        btn.textContent = 'Blocked — allow popups for localhost in Chrome';
+      }
+    });
+  });
+}
+
+/* ---- boot ---- */
+for(const t of SYSTEM_TABS){
+  createTab({ title:t.title, src:t.src, pinned:true, system:true });
+}
+activateTab(state.tabs[0].id);
+
+// Restore any pop-outs from last session. Popup blockers commonly reject
+// window.open without a user gesture, so we attempt anyway and fall back to
+// the click-to-restore banner if the count doesn't match.
+(function restoreSavedPopouts(){
+  const saved = _readPopSession();
+  if(!saved.length) return;
+  setTimeout(() => {
+    // Attempt auto-open first (works if user allowed popups for the site).
+    let autoOpened = 0;
+    for(const entry of saved){
+      if(_isAlreadyOpen(entry.url)) continue;
+      if(_openPopout(entry)) autoOpened++;
+    }
+    if(autoOpened > 0) _persistOpenPops();
+    // Anything left over → show the per-pop-out button list. If everything
+    // auto-opened, _showRestoreBanner will detect nothing pending and skip.
+    _showRestoreBanner(0);
+  }, 400);
+})();
+
+/* ---- Ctrl/Cmd+L: open a URL ---- */
+document.getElementById('newGo').addEventListener('click', ()=>{
+  const u = prompt('Go to URL (will open in a new in-app tab):');
+  if(u) openExternalUrl(u.startsWith('http')?u:('https://'+u));
+});
+document.addEventListener('keydown', (e)=>{
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l'){
+    e.preventDefault();
+    const u = prompt('Go to URL:');
+    if(u) openExternalUrl(u.startsWith('http')?u:('https://'+u));
+  }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w'){
+    e.preventDefault();
+    if(state.active) closeTab(state.active);
+  }
+});
+
+/* popOut event - open the active tab's src in a new window that user can drag to any monitor. */
+document.getElementById('popOut').addEventListener('click', () => {
+  const t = state.tabs.find(t => t.id === state.active);
+  if(!t) return;
+  _openPopout({ url: t.src, w: 1400, h: 900 });
+  _persistOpenPops();
+});
+
+/* ==========================================================================
+   LAYOUT-PRESERVING ZOOM
+   Ctrl+Scroll adjusts the CSS `zoom` on every iframe. Chromium honors this
+   cascading into child docs so every panel scales at the same rate.
+   Ctrl+= / Ctrl+- keyboard shortcuts, Ctrl+0 resets to 100%.
+   Level persists to localStorage.
+   ========================================================================== */
+const ZOOM_KEY = 'terminal_zoom';
+const ZOOM_MIN = 0.6, ZOOM_MAX = 1.8, ZOOM_STEP = 0.05;
+
+function _readZoom(){
+  const v = parseFloat(localStorage.getItem(ZOOM_KEY));
+  return isFinite(v) && v >= ZOOM_MIN && v <= ZOOM_MAX ? v : 1.0;
+}
+function _applyZoom(z){
+  z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+  for(const f of stackEl.querySelectorAll('iframe')){
+    f.style.zoom = String(z);
+  }
+  _zoomToast(z);
+  try { localStorage.setItem(ZOOM_KEY, String(z)); } catch(_) {}
+  return z;
+}
+
+let _zoomToastEl, _zoomToastT;
+function _zoomToast(z){
+  if(!_zoomToastEl){
+    _zoomToastEl = document.createElement('div');
+    _zoomToastEl.style.cssText =
+      'position:fixed;top:38px;right:14px;padding:6px 12px;background:#0a0703;' +
+      'border:1px solid #2a1a05;color:#ffb000;font:600 11px/1 JetBrains Mono,monospace;' +
+      'letter-spacing:2px;z-index:9999;pointer-events:none;transition:opacity .25s;';
+    document.body.appendChild(_zoomToastEl);
+  }
+  _zoomToastEl.textContent = 'ZOOM  ' + Math.round(z * 100) + '%';
+  _zoomToastEl.style.opacity = '1';
+  clearTimeout(_zoomToastT);
+  _zoomToastT = setTimeout(() => { _zoomToastEl.style.opacity = '0'; }, 900);
+}
+
+// Reapply saved level when a new iframe finishes loading.
+const _origCreateTab = createTab;
+window.createTab = function(...args){
+  const id = _origCreateTab.apply(this, args);
+  const rec = state.tabs.find(t => t.id === id);
+  if(rec){
+    rec.frame.addEventListener('load', () => {
+      rec.frame.style.zoom = String(_readZoom());
+    });
+  }
+  return id;
+};
+for(const t of state.tabs){ t.frame.style.zoom = String(_readZoom()); }
+
+// Ctrl+Wheel handler at the shell level.
+window.addEventListener('wheel', (e) => {
+  if(!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const cur = _readZoom();
+  const delta = (e.deltaY < 0) ? +ZOOM_STEP : -ZOOM_STEP;
+  _applyZoom(cur + delta);
+}, { passive: false });
+
+// Ctrl+= / Ctrl+- / Ctrl+0 keyboard shortcuts.
+document.addEventListener('keydown', (e) => {
+  if(!(e.ctrlKey || e.metaKey)) return;
+  if(e.key === '=' || e.key === '+'){
+    e.preventDefault(); _applyZoom(_readZoom() + ZOOM_STEP);
+  } else if(e.key === '-' || e.key === '_'){
+    e.preventDefault(); _applyZoom(_readZoom() - ZOOM_STEP);
+  } else if(e.key === '0'){
+    e.preventDefault(); _applyZoom(1.0);
+  }
+});
+
+</script>
+</body>
+</html>

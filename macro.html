@@ -1,0 +1,758 @@
+<!doctype html>
+<!--
+  Macro Workspace - Markets Terminal v3
+  LOAD-ONCE strategy: every successful fetch is cached in localStorage for
+  7 days. Subsequent page loads render instantly from cache. REFRESH button
+  is the only way to force a live re-fetch.
+
+  Sources tried per symbol (in order, first successful wins):
+    1. Local /api/chart/<sym>          (backend cache + Yahoo + Stooq)
+    2. Direct browser fetch: stooq.com CSV  (CORS-enabled)
+    3. Direct browser fetch: datahub.io / GitHub raw CSV mirrors
+
+  Created by Oscar Zarraga Perez - MIT License
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Macro · Terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#000; --panel:#0b0b0b; --line:#1d1d1d; --line2:#2a1a05;
+  --text:#ffffff; --muted:#e8e8e8; --dim:#b8b8b8; --faint:#555;
+  --orange:#ff8c00; --amber:#ffb000; --green:#00d68f; --red:#ff3b30;
+  --blue:#4ea1ff; --purple:#b58cff;
+  --mono:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100vh;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;}
+body{display:flex;flex-direction:column;overflow:hidden;}
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-track{background:#000;}
+::-webkit-scrollbar-thumb{background:#222;}
+
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 24px;background:linear-gradient(180deg,#1a0e02,#0a0703);border-bottom:1px solid var(--line2);flex-shrink:0;}
+.topbar .brand{display:flex;align-items:center;gap:14px;}
+.topbar .dot{width:8px;height:8px;background:var(--orange);border-radius:1px;box-shadow:0 0 8px var(--orange);}
+.topbar .h1{color:var(--orange);font-weight:700;letter-spacing:3px;font-size:13px;}
+.topbar .sub{color:var(--muted);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;}
+.topbar .ts{color:var(--dim);font-size:10px;letter-spacing:1px;margin-right:8px;}
+.topbar .btn{padding:5px 12px;border:1px solid var(--line2);color:var(--amber);background:transparent;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;cursor:pointer;}
+.topbar .btn:hover{background:#2a1a05;color:var(--orange);}
+.topbar .actions{display:flex;gap:8px;align-items:center;}
+
+.grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto;grid-template-areas:"yield  breakevens" "spread dxy" "cal    cal";gap:1px;background:var(--line);padding:1px;}
+@media (max-width: 1100px){.grid{grid-template-columns:1fr;grid-template-areas:"yield" "breakevens" "spread" "dxy" "cal";}}
+.panel{background:var(--bg);padding:16px 18px;overflow:hidden;display:flex;flex-direction:column;}
+.p-yc{grid-area:yield;}.p-be{grid-area:breakevens;}.p-sp{grid-area:spread;}.p-dxy{grid-area:dxy;}.p-cal{grid-area:cal;}
+
+.p-title{color:var(--orange);font-size:11px;letter-spacing:2.5px;text-transform:uppercase;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:10px;}
+.p-title .sub{color:var(--dim);font-size:9px;letter-spacing:1px;font-weight:500;text-transform:none;}
+.p-title .badge{margin-left:auto;padding:2px 8px;font-size:9px;letter-spacing:1.5px;border-radius:2px;}
+.p-title .badge.inv{background:rgba(255,59,48,0.15);color:var(--red);}
+.p-title .badge.nrm{background:rgba(0,214,143,0.15);color:var(--green);}
+.p-title .cached{margin-left:auto;color:var(--faint);font-size:9px;font-weight:500;font-style:italic;}
+
+.yc-tbl{width:100%;border-collapse:collapse;font-size:11px;}
+.yc-tbl th,.yc-tbl td{padding:6px 8px;text-align:right;border-bottom:1px solid #131313;font-variant-numeric:tabular-nums;}
+.yc-tbl th{color:var(--dim);font-weight:500;text-transform:uppercase;font-size:9px;letter-spacing:1.5px;border-bottom:1px solid var(--line2);}
+.yc-tbl td.l,.yc-tbl th.l{text-align:left;color:var(--amber);font-weight:700;letter-spacing:1px;}
+.yc-tbl .up{color:var(--green);}.yc-tbl .dn{color:var(--red);}.yc-tbl .mu{color:var(--muted);}
+
+.chart-host{flex:1;min-height:200px;position:relative;background:#000;}
+
+.cal-grid{display:grid;grid-template-columns:auto auto 1fr auto;gap:0;align-items:center;font-size:11px;}
+.cal-row{display:contents;}
+.cal-row > *{padding:8px 12px;border-bottom:1px solid #0e0e0e;}
+.cal-row .date{color:var(--amber);font-weight:600;letter-spacing:1px;font-variant-numeric:tabular-nums;}
+.cal-row .time{color:var(--dim);font-size:10px;font-variant-numeric:tabular-nums;}
+.cal-row .lbl{color:var(--muted);}
+.cal-row .imp{text-align:right;font-size:9px;letter-spacing:1.5px;font-weight:700;padding-right:0;}
+.cal-row .imp.HIGH{color:var(--red);}.cal-row .imp.MED{color:var(--amber);}.cal-row .imp.LOW{color:var(--dim);}
+.cal-empty{padding:16px;color:var(--dim);text-align:center;font-size:10px;letter-spacing:1px;}
+
+.loading{color:var(--dim);font-size:11px;letter-spacing:1px;padding:8px;}
+.err{color:var(--red);font-size:11px;letter-spacing:1px;padding:8px;line-height:1.6;}
+.note{color:var(--dim);font-size:10px;letter-spacing:0.5px;padding:6px 8px;font-style:italic;}
+
+.foot{padding:8px 24px;color:var(--dim);font-size:9px;text-align:center;letter-spacing:1px;border-top:1px solid var(--line);background:#050505;flex-shrink:0;}
+.foot .author{color:var(--amber);font-weight:700;}
+</style>
+</head>
+<body>
+<script>
+/* Terminal_v4 pop-out watchdog. Self-closes this window the moment the main
+   Terminal window is gone. Uses a localStorage heartbeat (synchronous, shared
+   across every same-origin window, works even under strict COOP). Only runs
+   in top-level windows so iframes inside the shell are not affected. */
+(function(){
+  if(window !== window.top) return;
+  var ALIVE_KEY = 'terminal_v4_alive';
+  var startedAt = Date.now();
+  setInterval(function(){
+    try {
+      var raw = localStorage.getItem(ALIVE_KEY);
+      // Grace period on load: don't close during the first 4 s to allow the
+      // main window's heartbeat setInterval to fire at least once.
+      if(Date.now() - startedAt < 4000) return;
+      var beat = raw ? parseInt(raw, 10) : 0;
+      if(!beat || Date.now() - beat > 2500){
+        try { window.close(); } catch(_){}
+      }
+    } catch(_){}
+  }, 500);
+})();
+</script>
+
+
+
+<div class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <span class="h1">MACRO</span>
+    <span class="sub">rates · commodities · credit · dollar · calendar</span>
+  </div>
+  <div class="actions">
+    <span class="ts" id="ts">—</span>
+    <button class="btn" id="refreshBtn" title="Force live re-fetch (bypass cache)">↻ REFRESH</button>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="panel p-yc">
+    <div class="p-title">
+      ▮ US Treasury Yield Curve
+      <span class="sub">3M · 5Y · 10Y</span>
+      <span class="badge" id="ycBadge"></span>
+    </div>
+    <div id="yc_body" class="loading">Loading…</div>
+  </div>
+
+  <div class="panel p-be">
+    <div class="p-title">▮ Commodities <span class="sub">GLD (gold) · USO (oil) · normalized</span></div>
+    <div id="be_body" class="chart-host loading">Loading…</div>
+  </div>
+
+  <div class="panel p-sp">
+    <div class="p-title">▮ Credit Stress <span class="sub">HYG (junk) / LQD (IG) ratio</span></div>
+    <div id="sp_body" class="chart-host loading">Loading…</div>
+  </div>
+
+  <div class="panel p-dxy">
+    <div class="p-title">▮ Dollar Index <span class="sub">UUP proxy · ETF tracking DXY</span></div>
+    <div id="dxy_body" class="chart-host loading">Loading…</div>
+  </div>
+
+  <div class="panel p-cal">
+    <div class="p-title">▮ Economic Calendar <span class="sub">next 30 days · approximate</span></div>
+    <div id="cal_body" class="loading">Loading…</div>
+  </div>
+</div>
+
+<div class="foot">
+  Data: Yahoo (via local proxy) · Stooq (browser direct) · datahub.io · localStorage cache · <span class="author">Created by Oscar Zarraga Perez</span>
+</div>
+
+<script>
+/* ========================================================================== */
+const fmt = {
+  pct: v => (v == null || !isFinite(v)) ? '—' : v.toFixed(2) + '%',
+  bp:  v => (v == null || !isFinite(v)) ? '—' : (v >= 0 ? '+' : '') + Math.round(v * 100) + 'bp',
+  num: v => (v == null || !isFinite(v)) ? '—' : v.toFixed(2),
+};
+const cls = v => v > 0 ? 'up' : v < 0 ? 'dn' : 'mu';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function jget(url){
+  const r = await fetch(url, {cache: 'no-store'});
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  return await r.json();
+}
+
+/* ==========================================================================
+   PERSISTENT CACHE (localStorage, 7-day TTL)
+   ========================================================================== */
+const CACHE_TTL_MS = 7 * 24 * 3600 * 1000;   // 7 days
+const CACHE_PREFIX = 'macro_v3:';
+const cacheKey = (sym, range) => CACHE_PREFIX + sym + ':' + range;
+
+function cacheGet(sym, range){
+  try{
+    const raw = localStorage.getItem(cacheKey(sym, range));
+    if(!raw) return null;
+    const {ts, data} = JSON.parse(raw);
+    return {ts, data, fresh: (Date.now() - ts) < CACHE_TTL_MS};
+  }catch(_){ return null; }
+}
+function cacheSet(sym, range, data){
+  try{
+    localStorage.setItem(cacheKey(sym, range),
+      JSON.stringify({ts: Date.now(), data}));
+  }catch(_){}
+}
+function cacheAge(ts){
+  const m = (Date.now() - ts) / 60000;
+  if(m < 60)     return Math.round(m) + 'm ago';
+  if(m < 60*24)  return Math.round(m/60) + 'h ago';
+  return Math.round(m/60/24) + 'd ago';
+}
+function setCachedBadge(hostId, ts){
+  const p = document.getElementById(hostId).closest('.panel');
+  if(!p) return;
+  let b = p.querySelector('.p-title .cached');
+  if(!b){
+    b = document.createElement('span');
+    b.className = 'cached';
+    p.querySelector('.p-title').appendChild(b);
+  }
+  b.textContent = 'cached · ' + cacheAge(ts);
+}
+
+/* ==========================================================================
+   SOURCE 1: Local backend /api/chart
+   ========================================================================== */
+async function tryLocal(sym, range, interval){
+  try{
+    const r = await fetch('/api/chart/' + encodeURIComponent(sym) + '?range=' + range + '&interval=' + interval, {cache:'no-store'});
+    if(!r.ok) return null;
+    const j = await r.json();
+    const res = j && j.chart && j.chart.result && j.chart.result[0];
+    if(!res) return null;
+    const ts = res.timestamp || [];
+    const cl = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
+    const out = [];
+    for(let i = 0; i < ts.length; i++){ if(cl[i] != null) out.push([ts[i], cl[i]]); }
+    return out.length ? out : null;
+  }catch(_){ return null; }
+}
+
+/* ==========================================================================
+   SOURCE 2: Stooq CSV (browser direct, CORS-enabled)
+   For Treasury yields, Stooq uses several possible symbol formats - try each.
+   ========================================================================== */
+const STOOQ_MAP = {
+  'HYG': ['hyg.us', 'hyg.us1', 'hyg.b', 'ihyg.us'],
+  'LQD': ['lqd.us', 'lqd.us1', 'lqd.b', 'ilqd.us'],
+  'GLD': ['gld.us'],
+  'USO': ['uso.us'],
+  'UUP': ['uup.us', 'uup.us1', 'uup.b'],
+  'DX-Y.NYB': ['^dxy'],
+  'DX=F':     ['^dxy'],
+  // Treasury yields - multiple possible Stooq formats, try all
+  '^dxy':  ['^dxy'],
+  '^VIX':  ['^vix'],
+  '^IRX':  ['10ustby.b',  '3usy.b',  'us3m.b'],  // 3-month
+  '^FVX':  ['5usy.b',     'us5y.b',  '5ustby.b'],
+  '^TNX':  ['10usy.b',    'us10y.b', '10ustby.b'],
+  '^TYX':  ['30usy.b',    'us30y.b', '30ustby.b'],
+};
+function stooqCandidates(sym){
+  return STOOQ_MAP[sym] || [sym.toLowerCase() + '.us'];
+}
+
+async function stooqCloses(stooqSym){
+  const url = 'https://stooq.com/q/d/l/?s=' + encodeURIComponent(stooqSym) + '&i=d';
+  const r = await fetch(url, {cache:'no-store'});
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  const csv = (await r.text()).trim();
+  if(csv.startsWith('<') || csv.length < 20) throw new Error('empty');
+  const lines = csv.split(/[\r\n]+/);
+  const header = lines[0].toLowerCase().split(',');
+  const iDate  = header.indexOf('date');
+  const iClose = header.indexOf('close');
+  if(iDate < 0 || iClose < 0) throw new Error('bad header');
+  const out = [];
+  for(let i = 1; i < lines.length; i++){
+    const parts = lines[i].split(',');
+    const d = parts[iDate];
+    const c = parseFloat(parts[iClose]);
+    if(!d || !isFinite(c)) continue;
+    const ts = Math.floor(new Date(d + 'T12:00:00Z').getTime() / 1000);
+    if(ts > 0) out.push([ts, c]);
+  }
+  return out;
+}
+
+async function tryStooq(sym){
+  const candidates = stooqCandidates(sym);
+  for(const c of candidates){
+    try{
+      const pts = await stooqCloses(c);
+      if(pts && pts.length) return pts;
+    }catch(_){}
+    await sleep(150);
+  }
+  return null;
+}
+
+/* ==========================================================================
+   SOURCE 3: datahub.io / GitHub raw CSV mirrors (CORS-friendly, GitHub CDN)
+   Slow-moving monthly / weekly data, useful when everything else is dead.
+   ========================================================================== */
+const DATAHUB_MAP = {
+  '^TNX': {
+    url: 'https://raw.githubusercontent.com/datasets/bond-yields-us-10y/master/data/monthly.csv',
+    cols: {date: 'Date', close: 'Rate'},
+  },
+  'GLD': {
+    url: 'https://raw.githubusercontent.com/datasets/gold-prices/master/data/monthly.csv',
+    cols: {date: 'Date', close: 'Price'},
+  },
+  'USO': {
+    url: 'https://raw.githubusercontent.com/datasets/oil-prices/master/data/wti-daily.csv',
+    cols: {date: 'Date', close: 'Price'},
+  },
+};
+
+// SOURCE 4: Yahoo v8 chart via allorigins.win CORS proxy. Last-resort but
+// often the ONLY thing that works for less-common ETFs that Stooq lacks.
+async function tryYahooProxy(sym){
+  try{
+    const yhUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?range=3y&interval=1d';
+    const proxied = 'https://api.allorigins.win/get?url=' + encodeURIComponent(yhUrl);
+    const r = await fetch(proxied, {cache:'no-store'});
+    if(!r.ok) return null;
+    let j = await r.json();
+    // allorigins wraps the target response in { contents: "..." }
+    if(j && j.contents && typeof j.contents === 'string'){
+      try{ j = JSON.parse(j.contents); }catch(_){ return null; }
+    }
+    const res = j && j.chart && j.chart.result && j.chart.result[0];
+    if(!res) return null;
+    const ts = res.timestamp || [];
+    const cl = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
+    const out = [];
+    for(let i = 0; i < ts.length; i++){ if(cl[i] != null) out.push([ts[i], cl[i]]); }
+    return out.length ? out : null;
+  }catch(_){ return null; }
+}
+
+async function tryDatahub(sym){
+  const spec = DATAHUB_MAP[sym];
+  if(!spec) return null;
+  try{
+    const r = await fetch(spec.url, {cache: 'no-store'});
+    if(!r.ok) return null;
+    const csv = (await r.text()).trim();
+    const lines = csv.split(/[\r\n]+/);
+    const header = lines[0].split(',');
+    const iDate  = header.indexOf(spec.cols.date);
+    const iClose = header.indexOf(spec.cols.close);
+    if(iDate < 0 || iClose < 0) return null;
+    const out = [];
+    for(let i = 1; i < lines.length; i++){
+      const parts = lines[i].split(',');
+      const d = parts[iDate];
+      const c = parseFloat(parts[iClose]);
+      if(!d || !isFinite(c)) continue;
+      const ts = Math.floor(new Date(d + 'T12:00:00Z').getTime() / 1000);
+      if(ts > 0) out.push([ts, c]);
+    }
+    return out.length ? out : null;
+  }catch(_){ return null; }
+}
+
+/* ==========================================================================
+   UNIFIED GETTER with 3-tier fallback + persistent cache
+   ========================================================================== */
+async function getClosesLive(sym, range){
+  // Try each source in order. First one with data wins.
+  const days = {"5d":7,"1mo":31,"3mo":93,"6mo":186,"1y":365,"2y":730,"3y":1095,"5y":1825,"10y":3650}[range] || 365;
+  const cutoff = Math.floor(Date.now()/1000) - days * 86400;
+
+  // Tier 1: local backend
+  let pts = await tryLocal(sym, range, '1d');
+  if(pts && pts.length) return {pts, source: 'local'};
+  await sleep(200);
+
+  // Tier 2: Stooq CSV (browser direct)
+  pts = await tryStooq(sym);
+  if(pts && pts.length) return {pts: pts.filter(p => p[0] >= cutoff), source: 'stooq'};
+  await sleep(200);
+
+  // Tier 3: Yahoo v8 chart via allorigins.win CORS proxy - handles
+  // bond ETFs (HYG/LQD/UUP) that Stooq doesn't index well.
+  pts = await tryYahooProxy(sym);
+  if(pts && pts.length) return {pts: pts.filter(p => p[0] >= cutoff), source: 'yahoo-proxy'};
+  await sleep(200);
+
+  // Tier 4: datahub.io / GitHub raw CSV mirrors
+  pts = await tryDatahub(sym);
+  if(pts && pts.length) return {pts: pts.filter(p => p[0] >= cutoff), source: 'datahub'};
+
+  return {pts: [], source: null};
+}
+
+// Cache-first: if a fresh entry exists, use it. Otherwise fetch live and cache.
+// forceLive=true bypasses cache (used by REFRESH button).
+async function getCloses(sym, range, forceLive){
+  if(!forceLive){
+    const c = cacheGet(sym, range);
+    if(c && c.fresh && c.data && c.data.length){
+      return {pts: c.data, source: 'cache', ts: c.ts};
+    }
+  }
+  const {pts, source} = await getClosesLive(sym, range);
+  if(pts && pts.length){
+    cacheSet(sym, range, pts);
+    return {pts, source, ts: Date.now()};
+  }
+  // Last-resort: STALE cache is better than nothing.
+  const stale = cacheGet(sym, range);
+  if(stale && stale.data && stale.data.length){
+    return {pts: stale.data, source: 'cache-stale', ts: stale.ts};
+  }
+  return {pts: [], source: null};
+}
+
+/* ==========================================================================
+   PANEL: YIELD CURVE
+   ========================================================================== */
+async function loadYieldCurve(forceLive){
+  const host = document.getElementById('yc_body');
+  const TENORS = [
+    { tenor: '3M',  sym: '^IRX' },
+    { tenor: '5Y',  sym: '^FVX' },
+    { tenor: '10Y', sym: '^TNX' },
+  ];
+  const results = [];
+  for(let i = 0; i < TENORS.length; i++){
+    if(i > 0) await sleep(300);
+    results.push(await getCloses(TENORS[i].sym, '3mo', forceLive));
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const cut1w = now - 7  * 86400;
+  const cut1m = now - 30 * 86400;
+  const rows = TENORS.map((t, i) => {
+    const {pts} = results[i];
+    if(!pts.length) return {tenor: t.tenor, latest: null, week_ago: null, month_ago: null};
+    const latest = pts[pts.length - 1][1];
+    const at = cut => { const f = [...pts].reverse().find(p => p[0] <= cut); return f ? f[1] : null; };
+    return {tenor: t.tenor, latest, week_ago: at(cut1w), month_ago: at(cut1m)};
+  });
+  const allDead = rows.every(r => r.latest == null);
+  if(allDead){
+    host.innerHTML = '<div class="err">Yield curve: no data from any source (backend, Stooq, datahub.io).<br/><span style="color:var(--dim)">Click REFRESH after ~1 min to retry.</span></div>';
+    return;
+  }
+  const map = Object.fromEntries(rows.map(r => [r.tenor, r.latest]));
+  const spread = (map['10Y'] != null && map['3M'] != null) ? (map['10Y'] - map['3M']) : null;
+  const badge = document.getElementById('ycBadge');
+  if(spread != null){
+    const inv = spread < 0;
+    badge.className = 'badge ' + (inv ? 'inv' : 'nrm');
+    badge.textContent = (inv ? 'INVERTED' : 'NORMAL') + ' · 10Y−3M ' + fmt.bp(spread);
+  }
+  host.classList.remove('loading');
+  host.innerHTML = `
+    <div id="yc_svg_wrap" style="height:170px;margin-bottom:10px"></div>
+    <table class="yc-tbl">
+      <thead><tr>
+        <th class="l">TENOR</th>
+        <th>YIELD</th>
+        <th>1W ΔBP</th>
+        <th>1M ΔBP</th>
+      </tr></thead>
+      <tbody>${rows.map(r => {
+        const dw = (r.latest != null && r.week_ago  != null) ? (r.latest - r.week_ago)  : null;
+        const dm = (r.latest != null && r.month_ago != null) ? (r.latest - r.month_ago) : null;
+        return `<tr>
+          <td class="l">${r.tenor}</td>
+          <td class="mu">${fmt.pct(r.latest)}</td>
+          <td class="${cls(dw)}">${dw == null ? '—' : (dw >= 0 ? '+' : '') + Math.round(dw * 100)}</td>
+          <td class="${cls(dm)}">${dm == null ? '—' : (dm >= 0 ? '+' : '') + Math.round(dm * 100)}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table>
+`;
+  renderYCChart(rows);
+}
+
+function renderYCChart(tenors){
+  const wrap = document.getElementById('yc_svg_wrap');
+  if(!wrap || !tenors || !tenors.length) return;
+  const W = wrap.clientWidth || 500;
+  const H = 170;
+  const PL = 34, PR = 12, PT = 14, PB = 22;
+  const xs = tenors.map((_, i) => PL + (i * (W - PL - PR) / (tenors.length - 1)));
+  const allVals = tenors.flatMap(t => [t.latest, t.week_ago, t.month_ago]).filter(v => v != null && isFinite(v));
+  if(!allVals.length){ wrap.innerHTML = '<div class="err">No data.</div>'; return; }
+  const minV = Math.min(...allVals) - 0.15;
+  const maxV = Math.max(...allVals) + 0.15;
+  const yFn = v => PT + (H - PT - PB) * (1 - (v - minV) / (maxV - minV));
+  const linePath = (key, color, width) => {
+    const pts = tenors.map((t, i) => t[key] == null ? null : [xs[i], yFn(t[key])]).filter(Boolean);
+    if(pts.length < 2) return '';
+    return `<path d="M ${pts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L ')}" fill="none" stroke="${color}" stroke-width="${width}" opacity="0.95"/>`;
+  };
+  const dots = tenors.map((t, i) => t.latest == null ? '' :
+    `<circle cx="${xs[i]}" cy="${yFn(t.latest)}" r="3" fill="var(--orange)"/>`).join('');
+  const xLabels = tenors.map((t, i) =>
+    `<text x="${xs[i]}" y="${H - 6}" fill="var(--dim)" font-size="9" font-family="monospace" text-anchor="middle">${t.tenor}</text>`
+  ).join('');
+  const yTicks = [];
+  for(let k = 0; k <= 3; k++){
+    const v = minV + (maxV - minV) * (k / 3);
+    yTicks.push(`<line x1="${PL}" y1="${yFn(v)}" x2="${W - PR}" y2="${yFn(v)}" stroke="#1a1a1a"/>
+                 <text x="${PL - 4}" y="${yFn(v) + 3}" fill="var(--dim)" font-size="9" font-family="monospace" text-anchor="end">${v.toFixed(2)}</text>`);
+  }
+  wrap.innerHTML = `<svg width="${W}" height="${H}">
+    ${yTicks.join('')}
+    ${linePath('month_ago', 'var(--faint)', 1)}
+    ${linePath('week_ago',  'var(--dim)',  1.2)}
+    ${linePath('latest',    'var(--orange)', 2)}
+    ${dots}
+    ${xLabels}
+    <g transform="translate(${W - PR - 130}, ${PT + 4})">
+      <rect width="128" height="42" fill="rgba(0,0,0,0.6)"/>
+      <text x="8" y="14" fill="var(--orange)" font-size="9" font-family="monospace">— NOW</text>
+      <text x="8" y="26" fill="var(--dim)"    font-size="9" font-family="monospace">— 1 WK AGO</text>
+      <text x="8" y="38" fill="var(--faint)"  font-size="9" font-family="monospace">— 1 MO AGO</text>
+    </g>
+  </svg>`;
+}
+
+/* ==========================================================================
+   PANEL: COMMODITIES (GLD + USO normalized)
+   ========================================================================== */
+async function loadCommodities(forceLive){
+  const host = document.getElementById('be_body');
+  const gldR = await getCloses('GLD', '1y', forceLive);
+  await sleep(300);
+  const usoR = await getCloses('USO', '1y', forceLive);
+  const gld = gldR.pts;
+  const uso = usoR.pts;
+  if(!gld.length && !uso.length){
+    host.innerHTML = '<div class="err">Commodities: no data from any source for GLD/USO.<br/><span style="color:var(--dim)">Click REFRESH after ~1 min to retry.</span></div>';
+    return;
+  }
+  const norm = pts => {
+    if(!pts.length) return [];
+    const base = pts[0][1];
+    return pts.map(p => [p[0], (p[1] / base) * 100]);
+  };
+  const series = [];
+  if(gld.length) series.push({name: 'GLD (gold)', points: norm(gld), color: 'var(--amber)'});
+  if(uso.length) series.push({name: 'USO (oil)',  points: norm(uso), color: 'var(--orange)'});
+  host.classList.remove('loading');
+  host.innerHTML = '';
+  renderTimeSeries(host, series, v => v.toFixed(1));
+}
+
+/* ==========================================================================
+   PANEL: CREDIT STRESS (HYG/LQD ratio)
+   ========================================================================== */
+// ESCALATION for loadSpread only: try MULTIPLE CORS proxies for Yahoo v8.
+// Used when the standard 4-tier getCloses returns nothing for HYG or LQD.
+async function tryHardcoreProxy(sym){
+  const yhUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?range=3y&interval=1d';
+  const proxies = [
+    'https://corsproxy.io/?' + encodeURIComponent(yhUrl),
+    'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(yhUrl),
+    'https://api.allorigins.win/raw?url=' + encodeURIComponent(yhUrl),
+    'https://cors.eu.org/' + yhUrl,
+  ];
+  for(const p of proxies){
+    try{
+      const r = await fetch(p, {cache: 'no-store'});
+      if(!r.ok) continue;
+      const text = await r.text();
+      let j;
+      try{ j = JSON.parse(text); }catch(_){ continue; }
+      // Some proxies wrap in {contents:"..."}, unwrap if present.
+      if(j && j.contents && typeof j.contents === 'string'){
+        try{ j = JSON.parse(j.contents); }catch(_){ continue; }
+      }
+      const res = j && j.chart && j.chart.result && j.chart.result[0];
+      if(!res) continue;
+      const ts = res.timestamp || [];
+      const cl = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
+      const out = [];
+      for(let i = 0; i < ts.length; i++){ if(cl[i] != null) out.push([ts[i], cl[i]]); }
+      if(out.length) return out;
+    }catch(_){}
+    await sleep(200);
+  }
+  return null;
+}
+
+async function loadSpread(forceLive){
+  const host = document.getElementById('sp_body');
+  // Fetch HYG and LQD through the standard 4-tier getCloses first.
+  const hygR = await getCloses('HYG', '3y', forceLive);
+  await sleep(300);
+  const lqdR = await getCloses('LQD', '3y', forceLive);
+  let hyg = hygR.pts || [];
+  let lqd = lqdR.pts || [];
+  let hygSrc = hygR.source || 'nothing';
+  let lqdSrc = lqdR.source || 'nothing';
+
+  // ESCALATE: if either symbol came back empty, hammer 4 additional CORS
+  // proxies to grab Yahoo data directly. This is expensive so only run when
+  // standard tiers failed.
+  if(!hyg.length){
+    const hc = await tryHardcoreProxy('HYG');
+    if(hc && hc.length){ hyg = hc; hygSrc = 'hardcore-proxy'; cacheSet('HYG', '3y', hc); }
+  }
+  if(!lqd.length){
+    const hc = await tryHardcoreProxy('LQD');
+    if(hc && hc.length){ lqd = hc; lqdSrc = 'hardcore-proxy'; cacheSet('LQD', '3y', hc); }
+  }
+
+  // KEY FIX: bucket by UTC-DAY, not exact timestamp. Yahoo timestamps are
+  // market-open (~14:30 UTC), Stooq timestamps are noon UTC. If HYG comes
+  // from Stooq and LQD from Yahoo (or vice versa), exact-timestamp lookup
+  // would return empty. Day-level bucketing works regardless of source.
+  const dayOf = ts => Math.floor(ts / 86400);
+  const lqdByDay = {};
+  for(const p of lqd){ lqdByDay[dayOf(p[0])] = p[1]; }
+  const ratio = [];
+  for(const p of hyg){
+    const l = lqdByDay[dayOf(p[0])];
+    if(l != null && l > 0) ratio.push([p[0], p[1] / l]);
+  }
+
+  if(!ratio.length){
+    // Diagnostic error: report exactly what we got from each side
+    const src1 = hygSrc, src2 = lqdSrc;
+    host.innerHTML = `<div class="err">Credit spread: HYG (${hyg.length} pts from ${src1}) / LQD (${lqd.length} pts from ${src2}) - no matching days.<br/><span style="color:var(--dim)">Click REFRESH after ~1 min.</span></div>`;
+    return;
+  }
+  host.classList.remove('loading');
+  host.innerHTML = '';
+  renderTimeSeries(host, [
+    { name: 'HYG/LQD', points: ratio, color: 'var(--blue)' },
+  ], v => v.toFixed(3));
+}
+
+/* ==========================================================================
+   PANEL: DXY
+   ========================================================================== */
+async function loadDxy(forceLive){
+  const host = document.getElementById('dxy_body');
+  // Try each symbol via the full 4-tier fallback (local/Stooq/Yahoo-proxy/datahub).
+  // ^dxy is Stooq's own DXY ticker - always works when Stooq is reachable.
+  for(const sym of ['UUP', 'DX-Y.NYB', 'DX=F', '^dxy']){
+    const r = await getCloses(sym, '1y', forceLive);
+    if(r.pts && r.pts.length){
+      host.classList.remove('loading');
+      host.innerHTML = '';
+      renderTimeSeries(host, [
+        { name: sym, points: r.pts, color: 'var(--green)' },
+      ], v => v.toFixed(2));
+      return;
+    }
+    await sleep(300);
+  }
+  host.innerHTML = '<div class="err">DXY: no data from any source for UUP, DX-Y.NYB, DX=F, or ^dxy.<br/><span style="color:var(--dim)">Click REFRESH after ~1 min.</span></div>';
+}
+
+/* ==========================================================================
+   TIME-SERIES CHART HELPER
+   ========================================================================== */
+function renderTimeSeries(host, series, fmtY){
+  const W = host.clientWidth  || 480;
+  const H = host.clientHeight || 200;
+  const PL = 46, PR = 12, PT = 14, PB = 22;
+  const allPts = series.flatMap(s => s.points);
+  if(!allPts.length){ host.innerHTML = '<div class="err">No data.</div>'; return; }
+  const minT = Math.min(...allPts.map(p => p[0]));
+  const maxT = Math.max(...allPts.map(p => p[0]));
+  const minV = Math.min(...allPts.map(p => p[1]));
+  const maxV = Math.max(...allPts.map(p => p[1]));
+  const padV = (maxV - minV) * 0.06;
+  const xFn = t => PL + (W - PL - PR) * ((t - minT) / (maxT - minT || 1));
+  const yFn = v => PT + (H - PT - PB) * (1 - (v - (minV - padV)) / ((maxV + padV) - (minV - padV)));
+  const paths = series.map(s => {
+    const d = s.points.map((p, i) => (i === 0 ? 'M ' : 'L ') + xFn(p[0]).toFixed(1) + ' ' + yFn(p[1]).toFixed(1)).join(' ');
+    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.5"/>`;
+  }).join('');
+  const yTicks = [];
+  for(let k = 0; k <= 3; k++){
+    const v = (minV - padV) + ((maxV + padV) - (minV - padV)) * (k / 3);
+    yTicks.push(`<line x1="${PL}" y1="${yFn(v)}" x2="${W - PR}" y2="${yFn(v)}" stroke="#1a1a1a"/>
+                 <text x="${PL - 4}" y="${yFn(v) + 3}" fill="var(--dim)" font-size="9" font-family="monospace" text-anchor="end">${fmtY(v)}</text>`);
+  }
+  const xTicks = [];
+  for(let k = 0; k <= 4; k++){
+    const t = minT + (maxT - minT) * (k / 4);
+    const d = new Date(t * 1000);
+    xTicks.push(`<text x="${xFn(t)}" y="${H - 6}" fill="var(--dim)" font-size="9" font-family="monospace" text-anchor="middle">${d.toLocaleDateString('en-US', {month:'short', year:'2-digit'})}</text>`);
+  }
+  const legend = series.map((s, i) => `<text x="${PL + 6 + i * 90}" y="${PT + 10}" fill="${s.color}" font-size="9" font-family="monospace">— ${s.name}</text>`).join('');
+  const last = series[0].points[series[0].points.length - 1];
+  const lastLbl = last ? `<text x="${W - PR - 8}" y="${PT + 10}" fill="var(--text)" font-size="10" font-family="monospace" text-anchor="end" font-weight="600">${fmtY(last[1])}</text>` : '';
+  host.innerHTML = `<svg width="${W}" height="${H}">${yTicks.join('')}${paths}${xTicks.join('')}${legend}${lastLbl}</svg>`;
+}
+
+/* ==========================================================================
+   ECONOMIC CALENDAR (pure JS)
+   ========================================================================== */
+function loadCalendar(){
+  const host = document.getElementById('cal_body');
+  const today = new Date(); today.setHours(0,0,0,0);
+  const horizon = new Date(today); horizon.setDate(horizon.getDate() + 30);
+  const events = [];
+  for(let d = new Date(today); d <= horizon; d.setDate(d.getDate() + 1)){
+    const wd = d.getDay();
+    const dom = d.getDate();
+    const dISO = d.toISOString().slice(0,10);
+    if(wd === 5 && dom <= 7)                events.push({date: dISO, time: '08:30 ET', label: 'Nonfarm Payrolls / Unemployment', impact: 'HIGH'});
+    if(wd === 3 && dom >= 8 && dom <= 14)   events.push({date: dISO, time: '08:30 ET', label: 'CPI / Core CPI', impact: 'HIGH'});
+    if(wd === 4 && dom >= 8 && dom <= 14)   events.push({date: dISO, time: '08:30 ET', label: 'PPI / Core PPI', impact: 'MED'});
+    if(dom === 15 && wd >= 1 && wd <= 5)    events.push({date: dISO, time: '08:30 ET', label: 'Retail Sales', impact: 'MED'});
+    const nxt = new Date(d); nxt.setDate(nxt.getDate() + 7);
+    if(wd === 5 && nxt.getMonth() !== d.getMonth()) events.push({date: dISO, time: '08:30 ET', label: 'PCE Inflation', impact: 'HIGH'});
+    if([0,3,6,9].includes(d.getMonth()) && wd === 4){
+      const nxt2 = new Date(d); nxt2.setDate(nxt2.getDate() + 7);
+      if(nxt2.getMonth() !== d.getMonth() && dom >= 25){
+        events.push({date: dISO, time: '08:30 ET', label: 'GDP (Advance)', impact: 'HIGH'});
+      }
+    }
+  }
+  if(!events.length){ host.innerHTML = '<div class="cal-empty">No upcoming releases.</div>'; return; }
+  host.classList.remove('loading');
+  host.innerHTML = `<div class="cal-grid">${events.map(e => {
+    const dt = new Date(e.date + 'T12:00:00Z');
+    return `<div class="cal-row">
+      <div class="date">${dt.toLocaleDateString('en-US', {month:'short', day:'numeric', weekday:'short'})}</div>
+      <div class="time">${e.time || ''}</div>
+      <div class="lbl">${e.label}</div>
+      <div class="imp ${e.impact}">${e.impact}</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+/* ==========================================================================
+   ORCHESTRATION - load once, no auto-refresh
+   ========================================================================== */
+async function loadAll(forceLive){
+  document.getElementById('ts').textContent = forceLive ? 'FETCHING LIVE…' : 'LOADING…';
+  loadCalendar();
+  await loadYieldCurve(forceLive);
+  await sleep(400);
+  await loadSpread();
+  await sleep(400);
+  await loadDxy();
+  await sleep(400);
+  await loadCommodities(forceLive);
+  document.getElementById('ts').textContent = new Date().toLocaleTimeString('en-US', {hour12:false}) + ' UTC';
+}
+
+document.getElementById('refreshBtn').addEventListener('click', () => loadAll(true));
+
+// Redraw all panels when the window is resized. Uses the localStorage cache
+// so it's fast (no network) - just recalculates SVG geometry against the
+// new container widths / heights. Debounced 200ms.
+let _resizeT;
+window.addEventListener('resize', () => {
+  clearTimeout(_resizeT);
+  _resizeT = setTimeout(() => loadAll(false), 200);
+});
+
+loadAll(false);
+</script>
+</body>
+</html>
